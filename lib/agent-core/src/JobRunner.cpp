@@ -1181,6 +1181,14 @@ Outcome JobRunner::runStatus(const ClaimedJob& job, Context& ctx, size_t& dataLe
       const MeshReply& reply2 = mesh_->reply();
       haveOwner = parseOwnerInfo(reply2.data, reply2.len, owner);
       if (haveOwner) {
+        // A line longer than the width it is kept at is kept cut, and said here rather than left
+        // for the server to guess at. The name's and the owner info's widths are the firmware's
+        // own fields; the version line has no field of its own (agent/ReplyCodec.h), which is why
+        // its line says *the field* and not *the firmware's field*.
+        if (owner.firmwareCut) {
+          g_log.add("the firmware version was longer than the %u characters the field holds, and the rest is dropped",
+                    static_cast<unsigned>(kMaxFirmwareVersionLen));
+        }
         if (owner.nodeNameCut) {
           g_log.add("the node name was longer than the %u characters the firmware's field holds, and the rest is "
                     "dropped",

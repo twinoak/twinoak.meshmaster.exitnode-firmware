@@ -648,6 +648,42 @@ TEST_F(RunnerTest, ACutNameOrOwnerInfoSaysSoInTheLog) {
       << memberOf(info, "log");
 }
 
+// **The mail of 2 December, through a whole status job** (task p1.23-75). An observer build's
+// version is 26 characters and this library kept 24 of them, so the server was told one firmware
+// in two spellings and opened *Firmware changed* four times in twenty days. The version reaches
+// the result whole now - it is kept at the width the nightly `ver` reply already has - and a line
+// longer than even that is kept cut with the job's log saying so, in the words the node name's
+// and the owner info's cuts use.
+//
+// **No stock repeater can send a cut one.** The reply is `FIRMWARE_VERSION\nnode_name\nowner_info`
+// and `Mesh::createDatagram` refuses a plaintext past 167 bytes, so a version line of 65 leaves
+// the two other fields almost no room - which is why the long case here carries a short name and
+// a short owner info. A firmware whose version line is wider than this library's field is what
+// the log line guards against.
+TEST_F(RunnerTest, TheObserverBuildsVersionTravelsWholeAndALongerOneSaysSoInTheLog) {
+  mesh.grant(self(), mm::kPermReadOnly);
+  mesh.setOwnerInfoReply("v1.17.1.2-observer-8998409\nSkyMesh Tinghoej MQTT\nSkyMeshMaster");
+  const std::string whole =
+      run(fake::Job(12345, "status").atClass("acl").leasedUntil(kLease).withAclLevel(mm::kPermReadOnly));
+
+  EXPECT_EQ(outcomeOf(whole), "ok");
+  EXPECT_NE(dataOf(whole).find("\"firmware\":\"v1.17.1.2-observer-8998409\""), std::string::npos) << dataOf(whole);
+  EXPECT_EQ(memberOf(whole, "log").find("the firmware version was longer"), std::string::npos)
+      << memberOf(whole, "log");
+
+  mesh.setOwnerInfoReply(std::string(mm::kMaxFirmwareVersionLen + 1, 'v') + "\nGrenaa\nTwinOak");
+  const std::string cut =
+      run(fake::Job(12346, "status").atClass("acl").leasedUntil(kLease).withAclLevel(mm::kPermReadOnly));
+
+  EXPECT_EQ(outcomeOf(cut), "ok");
+  EXPECT_NE(dataOf(cut).find("\"firmware\":\"" + std::string(mm::kMaxFirmwareVersionLen, 'v') + "\""),
+            std::string::npos)
+      << dataOf(cut);
+  EXPECT_NE(memberOf(cut, "log").find("the firmware version was longer than the 64 characters"), std::string::npos)
+      << memberOf(cut, "log");
+  EXPECT_NE(dataOf(cut).find("\"nodeName\":\"Grenaa\",\"ownerInfo\":\"TwinOak\""), std::string::npos) << dataOf(cut);
+}
+
 // A job the mesh answers **without the air** (tasks p1.10-40 and 41) follows the same rule: the
 // claim's payload decides, the request is made through the door, and it costs the airtime budget
 // nothing - which is the point of the door and not an exception to this rule.

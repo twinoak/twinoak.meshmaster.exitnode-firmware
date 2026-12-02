@@ -24,6 +24,7 @@
 #include <agent/JobEnvelopes.h>
 #include <agent/JobResults.h>
 #include <agent/JobRunner.h>
+#include <agent/ResultBuffer.h>
 
 #ifndef FIXTURES_DIR
 #error "FIXTURES_DIR must be defined; platformio.ini's [env:native] does it"
@@ -640,6 +641,56 @@ TEST(StatusResult, TheOwnerInfoIsReadOnlyWhenTheClaimAsksForIt) {
   std::snprintf(telemetry.type, sizeof telemetry.type, "telemetry");
   telemetry.credentialClass = mm::CredentialClass::Acl;
   EXPECT_FALSE(mm::readsOwnerInfo(telemetry));
+}
+
+// **A version of 64 characters reaches the result whole, and the room is there for it** (task
+// p1.23-75). The version line grew from 24 to the `ver` reply's own 64, so the widest status
+// result this library can write grew by 40 characters. This writes that widest result - every
+// field at its width, all three error counters - and holds it against the three bounds it has to
+// live inside: the runner's `kDataCap`, the test buffers these results are written into here, and
+// the offline buffer, which keeps `kMaxResults` of them. A long version is not what makes a
+// status result fail to fit.
+TEST(StatusResult, AVersionOfSixtyFourCharactersIsWrittenWholeAndTheWidestResultStillFits) {
+  mm::StatusReading s = contractSample();
+  s.hasRecvErrors = true;
+  s.recvErrors = 4294967295u;
+  s.hasRxAirtime = true;
+  s.rxAirtimeS = 2147483647;
+  mm::ErrorCounter errors[mm::kMaxStatusErrors];
+  const int n = mm::statusErrors(s, errors, mm::kMaxStatusErrors);
+  ASSERT_EQ(n, 3);
+
+  const std::string version(mm::kMaxFirmwareVersionLen, 'v');
+  const std::string name(mm::kMaxNodeNameLen, 'n');
+  const std::string info(mm::kMaxOwnerInfoLen, 'o');
+  const mm::OwnerInfoReply widest = ownerInfo(version + "\n" + name + "\n" + info);
+  ASSERT_FALSE(widest.firmwareCut);
+  ASSERT_FALSE(widest.nodeNameCut);
+  ASSERT_FALSE(widest.ownerInfoCut);
+
+  char out[768];
+  const std::size_t len = mm::writeStatusResult(s, errors, n, &widest, out, sizeof out);
+  ASSERT_GT(len, 0u) << "the widest status result must always be writable";
+  const std::string json(out, len);
+  EXPECT_NE(json.find("\"firmware\":\"" + version + "\""), std::string::npos) << json;
+  EXPECT_NE(json.find("\"nodeName\":\"" + name + "\""), std::string::npos) << json;
+  EXPECT_NE(json.find("\"ownerInfo\":\"" + info + "\""), std::string::npos) << json;
+
+  // The 40 characters the field gained are 40 bytes of result and nothing else: the same reply
+  // with the version this library used to keep is exactly that much shorter.
+  const mm::OwnerInfoReply asItWas = ownerInfo(std::string(24, 'v') + "\n" + name + "\n" + info);
+  const std::size_t was = mm::writeStatusResult(s, errors, n, &asItWas, out, sizeof out);
+  ASSERT_GT(was, 0u);
+  EXPECT_EQ(len - was, mm::kMaxFirmwareVersionLen - 24u);
+
+  // The room, in the three places a status result's bytes are counted. **583** is the figure
+  // docs/library.md and this task's report quote for the widest status result this library can
+  // write, so it is named here: a change that moves it moves them.
+  EXPECT_EQ(len, 583u) << json;
+  EXPECT_LT(len, sizeof out) << "the 768-byte buffers of this file";
+  EXPECT_LT(len, mm::JobRunner::kDataCap) << "the runner's own scratch";
+  EXPECT_LT(len * mm::ResultBuffer::kMaxResults, mm::ResultBuffer::kCapacityBytes)
+      << "the offline buffer holds a full set of the widest of them";
 }
 
 TEST(TelemetryResult, TheTranscribedReplyMakesTheFourChannelsTheDotNetAgentMakes) {
