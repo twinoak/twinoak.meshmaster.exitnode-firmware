@@ -605,6 +605,10 @@ void Connections::advertNow() {
 void Connections::publishAdvert(int i) {
   Slot& s = slots_[i];
   if (advert_ == nullptr) return;
+  // **After** the status, which is the task's order: a status the client would not take yet keeps
+  // the advert waiting with it, so a broker never sees the advert of a node it has not been told
+  // about in this session.
+  if (s.statusPending) return;
   const uint32_t now = env_.millis();
   // Only when one is due. Making an advert signs it with the node's key, so it is never built on
   // a pass that would throw it away - and a board with no position builds none at all.

@@ -1400,6 +1400,24 @@ TEST(Advert, AnOutboxWithNoRoomKeepsItAndASlotThatComesBackIsSentOneAgain) {
   EXPECT_EQ(3, r.client[0].advertsPublished());
 }
 
+TEST(Advert, AStatusTheClientWouldNotTakeKeepsTheAdvertWaitingWithIt) {
+  // The task's order is the status and *then* the advert, so a broker never sees the advert of a
+  // node it has not been told about in this session.
+  Rig r;
+  r.advert.hasPosition = true;
+  r.startSlot1();
+  r.client[0].acceptPublish = false;
+  r.client[0].accept();
+  r.tick();
+  ASSERT_EQ(SlotState::Connected, r.state(0));
+  EXPECT_EQ(0u, r.client[0].published.size()) << "the client took neither";
+  r.client[0].acceptPublish = true;
+  r.tick();
+  ASSERT_EQ(2u, r.client[0].published.size());
+  EXPECT_NE(std::string::npos, r.client[0].published[0].payload.find("\"status\":\"online\"")) << "the status first";
+  EXPECT_EQ(1, r.client[0].advertsPublished());
+}
+
 TEST(Advert, ASlotWhoseTemplateHasNoTypeIsSentItOnTheOneTopicItHas) {
   // Unlike the neighbours report, an advert *is* a packet message: the one topic such a template
   // has is the topic it belongs on, and `direction` is what tells it from a received frame.

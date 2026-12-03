@@ -19,8 +19,8 @@
 // it builds **the node's own advert** - a companion advert with the position and the name the
 // brokers already see it under - signs it with the same identity the token is signed with, and
 // hands it over as a `packets` message with direction `tx`. It is built here and published
-// there; no part of this object can reach the radio, and `pio`'s own grep of src/observer/ in
-// test/test_observer holds that no sending primitive of MeshCore's is named anywhere in it.
+// there; no part of this object can reach the radio, and test/test_observer greps every file of
+// src/observer/ to hold that no sending primitive of MeshCore's is named anywhere in it.
 //
 // What it never does: decode a payload, write a packet's bytes to the log or the display, or
 // let the private key out of the identity - the token is signed through Signer, whose board
