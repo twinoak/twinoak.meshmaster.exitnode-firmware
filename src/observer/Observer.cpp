@@ -361,9 +361,11 @@ bool Observer::slotShown(int slot) const {
 void Observer::describeAdvert(char* out, size_t cap) const {
   if (out == nullptr || cap == 0) return;
   if (!hasPosition_) {
-    std::snprintf(out, cap,
-                  "no position: set lat and set lon to give this node's observer one on the maps; nothing of it is ever sent "
-                  "on the radio");
+    // Half a position is no position, and a bench that typed one line and not the other should
+    // read which one is missing rather than wonder why nothing happened.
+    const char* missing = lat_[0] == '\0' && lon_[0] == '\0' ? "set lat and set lon" : (lat_[0] == '\0' ? "set lat" : "set lon");
+    std::snprintf(out, cap, "no position: %s to give this node's observer one on the maps; nothing of it is ever sent on the radio",
+                  missing);
     return;
   }
   const observer::Connections::AdvertStats a = link_.advertStats();
