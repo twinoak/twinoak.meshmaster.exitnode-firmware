@@ -23,6 +23,7 @@
 #include <string>
 #include <vector>
 
+#include <agent/ConfigRead.h>
 #include <agent/ReplyCodec.h>
 
 #ifndef COMPANION_DIR
@@ -283,6 +284,57 @@ TEST(OwnerInfo, ALineLongerThanTheFirmwaresFieldIsCutAndSaysSo) {
       parsed("v1.18.0\n" + std::string(mm::kMaxNodeNameLen, 'n') + "\n" + std::string(mm::kMaxOwnerInfoLen, 'o'));
   EXPECT_FALSE(exact.nodeNameCut) << "a value that fits exactly is not a cut";
   EXPECT_FALSE(exact.ownerInfoCut);
+}
+
+// ---------------------------------------------------------- the version line
+
+// **The mail of 2 December.** `v1.17.1.2-observer-8998409` is 26 characters, and this library
+// kept 24 of them until task p1.23-75: the status read spelled the firmware
+// `v1.17.1.2-observer-89984` and the nightly `ver` of a config read spelled it whole, so
+// meshmaster.dk mailed *Firmware changed* for a firmware nobody had touched. It reaches the
+// struct whole now, with a name and an owner info after it, and nothing is flagged.
+TEST(OwnerInfo, TheObserverBuildsVersionOfTwentySixCharactersIsKeptWhole) {
+  const mm::OwnerInfoReply owner = parsed("v1.17.1.2-observer-8998409\nSkyMesh Tinghoej MQTT\nSkyMeshMaster");
+  EXPECT_STREQ(owner.firmware, "v1.17.1.2-observer-8998409");
+  EXPECT_FALSE(owner.firmwareCut);
+  EXPECT_STREQ(owner.nodeName, "SkyMesh Tinghoej MQTT");
+  EXPECT_STREQ(owner.ownerInfo, "SkyMeshMaster");
+  EXPECT_FALSE(owner.nodeNameCut);
+  EXPECT_FALSE(owner.ownerInfoCut);
+}
+
+// The width is the `ver` reply's own, one constant for both readings of one firmware, and the
+// number the server's `firmware_observed` column holds. Exactly that many characters is not a
+// cut; one more is.
+TEST(OwnerInfo, TheVersionLineIsKeptAtTheWidthOfTheVerReplyAndALongerOneSaysSo) {
+  EXPECT_EQ(mm::kMaxFirmwareVersionLen, 64u);
+  EXPECT_EQ(mm::kMaxFirmwareVersionLen, mm::kMaxConfigTextLen) << "the `ver` reply and this line are one width";
+
+  const std::string exact(mm::kMaxFirmwareVersionLen, 'v');
+  const mm::OwnerInfoReply fits = parsed(exact + "\nGrenaa\nTwinOak");
+  EXPECT_EQ(std::string(fits.firmware), exact);
+  EXPECT_FALSE(fits.firmwareCut) << "a version that fits exactly is not a cut";
+
+  const mm::OwnerInfoReply cut = parsed(std::string(mm::kMaxFirmwareVersionLen + 1, 'v') + "\nGrenaa\nTwinOak");
+  EXPECT_EQ(std::string(cut.firmware).size(), mm::kMaxFirmwareVersionLen);
+  EXPECT_TRUE(cut.firmwareCut);
+  EXPECT_STREQ(cut.nodeName, "Grenaa") << "the lines after it are read as they always were";
+  EXPECT_STREQ(cut.ownerInfo, "TwinOak");
+  EXPECT_FALSE(cut.nodeNameCut);
+  EXPECT_FALSE(cut.ownerInfoCut);
+}
+
+// A reply whose **first line is empty** carried no version: the other two lines are read as
+// ever, the version is the empty string and no cut happened. `writeStatusResult` leaves an empty
+// version out of the result, which is where that difference is spent.
+TEST(OwnerInfo, AReplyWithNoVersionLineCarriesTheOtherTwoAndNoCut) {
+  const mm::OwnerInfoReply owner = parsed("\nGrenaa Chimney #1\nTwinOak");
+  EXPECT_STREQ(owner.firmware, "");
+  EXPECT_FALSE(owner.firmwareCut);
+  EXPECT_TRUE(owner.hasNodeName);
+  EXPECT_STREQ(owner.nodeName, "Grenaa Chimney #1");
+  EXPECT_TRUE(owner.hasOwnerInfo);
+  EXPECT_STREQ(owner.ownerInfo, "TwinOak");
 }
 
 // ------------------------------------------------------------------ telemetry

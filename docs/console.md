@@ -521,14 +521,28 @@ at `acl` alone: its reply is three lines - the firmware version, the node name
 and the owner info - and `handleRequest` checks no permission at all for it, so a
 guest login is answered the whole of it. The result carries all three
 (`firmware`, `nodeName`, `ownerInfo`), each absent when the request was not made;
-a value longer than the firmware's own field (31 characters for the name, 119 for
-the owner info) is kept, cut, and the log says it was cut. **One repeater is not
-asked**: a login reply that said `FIRMWARE_VER_LEVEL` below 2 is a repeater that
-does not know the request and would answer it with silence, so the request is
-skipped and the log says why in one line - `owner info not asked for: the login
-said firmware level 1, and the request arrived at level 2`. A job that reused an
-earlier job's session was told no level, and *not knowing is not a reason to
-skip*: it asks.
+a value longer than the width it is kept at is kept, cut, and the log says it was
+cut. **One repeater is not asked**: a login reply that said `FIRMWARE_VER_LEVEL`
+below 2 is a repeater that does not know the request and would answer it with
+silence, so the request is skipped and the log says why in one line - `owner info
+not asked for: the login said firmware level 1, and the request arrived at level
+2`. A job that reused an earlier job's session was told no level, and *not knowing
+is not a reason to skip*: it asks.
+
+**The three widths of that reply.** The node name's 31 characters and the owner
+info's 119 are the firmware's own fields (`node_name[32]` and `owner_info[120]`
+of `CommonCLI.h`). The version line has no field at all: `FIRMWARE_VERSION` is
+whatever the build defined, and an observer build's is 26 characters. Until task
+p1.23-75 this firmware kept **24** of them and said nothing, so one repeater was
+read as `v1.17.1.2-observer-89984` by its daily `status` and whole by the nightly
+`ver` of a `config.read` - one firmware in two spellings, and meshmaster.dk
+mailed *Firmware changed* four times in twenty days for a firmware nobody had
+touched. The version line is kept at **64** now, the width the `ver` reply has
+had all along and the one the server's own column holds, so the two readings of
+one firmware agree. A line longer than even that is still kept, cut, and `jobs`
+shows the line that says so - `the firmware version was longer than the 64
+characters the field holds, and the rest is dropped`, beside the node name's and
+the owner info's `... than the 31 characters the firmware's field holds ...`.
 
 The writes (task 05) say what they sent and what came back, and the .NET agent's
 words for it: `apply plan 3f2a…: 2 command(s), single attempt, stop at the first
