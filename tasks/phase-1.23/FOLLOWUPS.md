@@ -22,12 +22,14 @@ event was lost, so waiting brings nothing: the pull request needs a new event.
 Read: the report whole, on the branch; the diff of `ReplyCodec.h`, `ReplyCodec.cpp`,
 `ConfigRead.h` and `JobRunner.cpp`. Not read: the tests, the docs.
 
-- [ ] **[Thomas] Bring #88 to a run and merge it on green:**
+- [x] **[Thomas] Bring #88 to a run and merge it on green:**
   `.\tasks\run-all.ps1 -Phase '1.23' -From 75`, or close and reopen #88 by hand.
+  *Resumed on 3 December: a second session, #88 merged, master 47e57a5, run complete.*
 - [ ] **[Thomas] Pull request #87 is open** (*v0.7.8 is out: the notes filed and the
   version moved on*): its `ci` run waits for a maintainer's approval. `VERSION` on
-  `master` is still 0.7.7 while 0.7.8 is in service. Approve, and merge on green, before
-  the next release.
+  `master` is still 0.7.8, the version already released, and its notes (72 to 74) are
+  still under `unreleased/`. Approve, and merge on green, before the next release.
+  *(Corrected on 3 December: this line first said 0.7.7.)*
 - [x] **[none] 75's change is as asked.** `kMaxFirmwareVersionLen` is 64 and
   `kMaxConfigTextLen` is defined as it; `firmwareCut` is set by `parseOwnerInfo` and
   logged by the status job; the widest status result is 583 bytes (was 543), pinned by a
