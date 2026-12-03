@@ -1,0 +1,49 @@
+# packet-tx-advert - the node's own advert, published to the brokers (task p1.24-76)
+#
+# The one message an exit node *sends* rather than receives: direction "tx", which is what the
+# observer firmware publishes of a self-advert its radio has just transmitted (its `mqtt.tx`
+# default is `advert`, MQTTDefaults.h:69; MQTTBridge::sendPacket, MQTTBridge.cpp:3651-3671, takes
+# only an advert whose first 32 payload bytes are this node's own key). Written by hand from that
+# firmware's source, agessaman/MeshCore observer-firmware @ d664d89df66bdacc1319900a2e2d152fa31b9dc9,
+# and MeshCore at this firmware's pin, meshcore-dev/MeshCore @ 81dbae592ffad40b4212bc0b37e82b38da08f4bc.
+#
+# **What a `tx` message leaves out, and where that is written.** MQTTPayloadBuilder.cpp:159-174,
+# buildPacketMessage: SNR, RSSI and score are written inside `if (direction && strcmp(direction,
+# "rx") == 0)` and nowhere else, so a `tx` message carries none of the three - and the bridge
+# hands a transmitted packet 0, 0 and NaN for them in any case (MQTTBridge.cpp:4215 for the NaN
+# score, :4413-4414 for the two zeros a queued TX packet is given). Every other field is written
+# exactly as for a received frame, from the frame's own header: `route` is
+# MQTTMessageBuilder.cpp:269 (`isRouteDirect() ? "D" : "F"`), and a flood advert is "F"; `path`
+# is MQTTPayloadBuilder.cpp:176-190 with MQTTMessageBuilder.cpp:279 (a direct route with hops),
+# and a flood advert has none. `len`, `payload_len`, `raw` and `hash` are the frame's own, from
+# the bytes below. The remaining citations are packet-flood-advert.fixture's.
+#
+# This fixture carries real radio numbers on purpose: the formatter is given an SNR, an RSSI and
+# a score, and the expected message below has none of them. `snr`, `rssi` and `sf` are
+# packet-flood-advert's.
+#
+# **The frame** (src/observer/Advert.h, which cites MeshCore line by line):
+#   [0]        0x11 - PAYLOAD_TYPE_ADVERT (4) << 2 | ROUTE_TYPE_FLOOD (1), the header a flood
+#              advert is transmitted with (Mesh.cpp:637-650, Packet.h:8-23)
+#   [1]        0x00 - path_len: hash size 1, no hops (setPathHashSizeAndCount(1, 0))
+#   [2..34)    the node's public key, which is `origin_id` below
+#   [34..38)   0xC040DF6A - the clock's time, uint32 little-endian: 1793016000
+#   [38..102)  the Ed25519 signature. A readable pattern here, 0x80..0xBF: **nothing in this
+#              fixture verifies a signature** - the message's bytes are what it holds, and the
+#              signature is held by its own test, which signs with MeshCore's ed25519 and
+#              verifies with the node's public key
+#   [102..126) the app data (AdvertDataHelpers.cpp:4-29): 0x91 - ADV_TYPE_CHAT | ADV_LATLON_MASK
+#              | ADV_NAME_MASK - then the latitude 56.162939 as 56162939 microdegrees, int32
+#              little-endian (0x7BFA5803), the longitude 10.203921 as 10203921 (0x11B39B00), and
+#              the name "MeshMaster-7F3A", 15 of the 23 bytes such an advert has room for
+direction=tx
+origin=MeshMaster-7F3A
+originId=7F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7C
+epoch=1793016000
+micros=123456
+raw=11007F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7CC040DF6A808182838485868788898A8B8C8D8E8F909192939495969798999A9B9C9D9E9FA0A1A2A3A4A5A6A7A8A9AAABACADAEAFB0B1B2B3B4B5B6B7B8B9BABBBCBDBEBF917BFA580311B39B004D6573684D61737465722D37463341
+hash=43B5FFEDB34E35B9
+snr=9.5
+rssi=-84.5
+sf=8
+expected={"timestamp":"2026-10-26T12:00:00.123456+00:00","hash":"43B5FFEDB34E35B9","origin":"MeshMaster-7F3A","type":"PACKET","direction":"tx","time":"12:00:00","date":"26/10/2026","len":"126","packet_type":"4","route":"F","payload_len":"124","raw":"11007F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7CC040DF6A808182838485868788898A8B8C8D8E8F909192939495969798999A9B9C9D9E9FA0A1A2A3A4A5A6A7A8A9AAABACADAEAFB0B1B2B3B4B5B6B7B8B9BABBBCBDBEBF917BFA580311B39B004D6573684D61737465722D37463341","origin_id":"7F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7C"}

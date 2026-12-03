@@ -15,6 +15,13 @@
 // MeshMaster shows that and configures none of it (meshmaster.dk D-46); the library it goes
 // through does not know what an observer is.
 //
+// Since task p1.24-76 it is also the connections' `AdvertSource`: with `lat` and `lon` both set
+// it builds **the node's own advert** - a companion advert with the position and the name the
+// brokers already see it under - signs it with the same identity the token is signed with, and
+// hands it over as a `packets` message with direction `tx`. It is built here and published
+// there; no part of this object can reach the radio, and `pio`'s own grep of src/observer/ in
+// test/test_observer holds that no sending primitive of MeshCore's is named anywhere in it.
+//
 // What it never does: decode a payload, write a packet's bytes to the log or the display, or
 // let the private key out of the identity - the token is signed through Signer, whose board
 // implementation is mesh::LocalIdentity::sign and nothing else (README.md, the rails; the pile's
@@ -31,6 +38,7 @@
 #include <agent/AgentLoop.h>
 
 #include "mesh/AgentMesh.h"
+#include "observer/Advert.h"
 #include "observer/Config.h"
 #include "observer/Connection.h"
 #include "observer/Dialect.h"
@@ -55,6 +63,7 @@ struct BoardStats {
 class IdentitySigner : public observer::Signer {
  public:
   void setIdentity(const mesh::LocalIdentity* id) { id_ = id; }
+  const mesh::LocalIdentity* identity() const { return id_; }
   bool sign(const uint8_t* msg, size_t len, uint8_t sig[observer::kSignatureSize]) override {
     if (id_ == nullptr) return false;
     id_->sign(sig, msg, static_cast<int>(len));
@@ -65,7 +74,7 @@ class IdentitySigner : public observer::Signer {
   const mesh::LocalIdentity* id_ = nullptr;
 };
 
-class Observer : public RxTap, public observer::StatusSource, public IHeartbeatObserver {
+class Observer : public RxTap, public observer::StatusSource, public observer::AdvertSource, public IHeartbeatObserver {
  public:
   // `publicKeyHex` is the identity as hex (any case: stored uppercase, which is what {device},
   // origin_id and the token want); `model` is the board's name for the status message;
@@ -111,6 +120,12 @@ class Observer : public RxTap, public observer::StatusSource, public IHeartbeatO
   // StatusSource: the status message as of now, into `out`; its length or 0.
   size_t formatStatus(const char* status, char* out, size_t cap) override;
 
+  // AdvertSource (task p1.24-76): the node's own advert, built anew and signed with the board's
+  // identity, as a packet message with direction `tx` - its length, or **0 when there is none**:
+  // `lat` or `lon` unset, no identity, or no clock. Nothing of it reaches the radio: the bytes
+  // are built here into a frame of their own and handed to the brokers (observer/Advert.h).
+  size_t formatAdvert(char* out, size_t cap) override;
+
   // IHeartbeatObserver (task p1.7-28): the observer's **state** for the heartbeat - the region
   // and one entry per slot - and false while the observer is off, which leaves the field out of
   // the body altogether. Nothing of what was published goes in it: not a packet, not a topic,
@@ -131,6 +146,10 @@ class Observer : public RxTap, public observer::StatusSource, public IHeartbeatO
   void describeGate(char* out, size_t cap) const { link_.describeGate(out, cap); }
   // The `nbr:` line of `mqtt.status` (NeighbourSweep::describe).
   void describeNeighbours(char* out, size_t cap) const { sweep_.describe(out, cap); }
+  // The `advert` line of `mqtt.status` (task p1.24-76): the position being published, the name
+  // it is published under and how much of that name fits, and when the last advert went and the
+  // next is due - or that no position is set and nothing is published.
+  void describeAdvert(char* out, size_t cap) const;
   // `discover.scopes`: a cycle now. False when one is already running (the line says which phase).
   bool discoverScopes() { return sweep_.requestNow(); }
   const observer::NeighbourTable& neighbourTable() const { return table_; }
@@ -174,6 +193,14 @@ class Observer : public RxTap, public observer::StatusSource, public IHeartbeatO
   char owner_[65] = {0};
   char email_[64] = {0};
   char origin_[32] = {0};
+  // The node's own position (task p1.24-76): the text as the console keeps it - whole
+  // microdegrees with six decimals, so "-180.000000" is the longest - and the microdegrees the
+  // advert carries. Both keys unset is no advert at all.
+  char lat_[16] = {0};
+  char lon_[16] = {0};
+  int32_t latMicro_ = 0;
+  int32_t lonMicro_ = 0;
+  bool hasPosition_ = false;
   struct SlotStore {
     char preset[11];
     char server[64];

@@ -61,7 +61,16 @@ set mqtt1.preset meshview    the guide's four `custom` lines as one name (below)
 
 # MeshMapper opsætning i slot 2
 set mqtt2.preset meshmapper
+
+# Hvor noden står - giver observeren en position på kortene
+set lat 56.162939
+set lon 10.203921
 ```
+
+`set lat` and `set lon` are not in that guide: they are this firmware's two keys
+for *where the node stands*, and what they are for is
+[*A position for the observer*](#a-position-for-the-observer) below. The rest of
+the lines are the guide's.
 
 `set mqtt1.preset meshview` is the guide's four lines —
 `set mqtt1.preset custom`, `set mqtt1.server wss://mqtt.meshview.dk:443/mqtt`,
@@ -85,6 +94,7 @@ To each configured slot's broker, and to nobody else:
 | `meshcore/{iata}/{device}/packets` | every packet the radio received — the frame's raw bytes as hex, its hash, type, route, lengths, SNR, RSSI, the rebroadcast score and the path — as the observer firmware's `packets` message, byte for byte | 0 | no |
 | `meshcore/{iata}/{device}/status` | `online`: the node's name and key, board, firmware, radio settings, uptime, heap, how many slots are up — at connect and every five minutes (the observer firmware's `mqtt.interval` default) | 1 | where the preset allows: meshmapper yes, meshview no (a custom slot's rule) |
 | the same topic, as the last will | `offline`, left by the broker when the connection is lost without a goodbye | 1 | as above |
+| the packets topic, again | **this node's own advert** — a companion advert with the position `lat` and `lon` name, the node's name and the clock's time, signed with the node's own key — as a `packets` message with direction `tx`, which is what the observer firmware publishes of a self-advert its radio has sent. Only while both keys are set: after the `status` of each connect, at once after `lat`, `lon` or `mqtt.origin` changes, and every twelve hours ([*A position for the observer*](#a-position-for-the-observer)) | 0 | no |
 | `meshcore/{iata}/{device}/neighbors` | the repeaters this node hears at **zero hops**, each with its SNR, when it was last heard and the flood regions it answers a regions request with — MeshView's *Direct neighbours* — once every `mqtt.neighbors.interval` hours (24) while `mqtt.neighbors` is on, and after `discover.scopes` ([*Neighbours*](#neighbours), task p1.8-33) | 0 | as the status |
 
 `{device}` is this node's public key, 64 uppercase hex — the same string
@@ -102,6 +112,74 @@ Ed25519 key, the signature as 128 hex characters. Username `v1_<KEY>`, password
 the token. It is renewed five minutes before it expires, with a new session,
 because MQTT takes a password at CONNECT and nowhere after. The private key never
 leaves MeshCore's identity; nothing of a token is ever printed.
+
+## A position for the observer
+
+On the maps an observer's position is **its node's**: meshview.dk shows the
+`lat`, `lon` and role of the node record with the same public key, and it fills
+a node record from that node's **adverts**. The `status` message carries no
+position — not here and not in the observer firmware. An exit node sends no
+advert on the radio, so until task p1.24-76 the four exit-node observers on that
+map had no node record at all, and so no position and no role.
+
+So an exit node makes **an advert of its own** and publishes it to its brokers.
+It is a `packets` message with direction `tx`, which is exactly what the
+observer firmware publishes of the self-advert its radio has just sent
+(its `mqtt.tx` default is `advert`), and the site takes such an advert: one
+observation, direction `tx`, an empty path, a valid signature.
+
+**Nothing of it is ever sent on the radio.** Thomas's choice, 3 December: the
+brokers only. The bytes are built, formatted into the message and forgotten; no
+part of the observer can hand a packet to the dispatcher, and the air-time
+budget is not asked for anything (`test/test_observer` greps `src/observer/`
+for every sending primitive MeshCore has).
+
+**The two lines.** `set lat 56.162939` and `set lon 10.203921`, decimal degrees,
+-90..90 and -180..180. They are kept to the **microdegree**, which is the unit
+an advert carries, so `get lat` says back the six decimals that were typed; a
+seventh is rounded into the sixth. Both unset by default, both forgotten by
+`erase confirm`, and **nothing is published until both are set** — a latitude
+without a longitude is not a position. [`console.md`](console.md) has the keys.
+
+**What the advert says.** A *companion* (`ADV_TYPE_CHAT`), which is what an exit
+node is on the mesh — it hears adverts and forwards nothing — with the position
+and the name the brokers already see it under (`mqtt.origin`, or
+`MeshMaster-` and the first four characters of the key), stamped with the clock's
+time and signed with the node's own Ed25519 key. It is built anew every time, so
+its timestamp moves and the site's *last seen* with it. An advert's app data is
+32 bytes and a position takes nine of them, so **a name is cut to 23 bytes**
+where `mqtt.origin` allows 31 — cut at a whole character, never in the middle of
+one. `get mqtt.status`'s `advert` line says how much of the name fits.
+
+**When.** To each connected slot: after the `status` of every connect, at once
+after `lat`, `lon` or `mqtt.origin` changes, and **every twelve hours**
+otherwise. Twelve hours is one constant with no key for it. With either key
+unset there is no advert and every message a slot sends is byte for byte the one
+it sent before any of this existed.
+
+```
+> set lat 56.162939
+ok lat
+> set lon 10.203921
+ok lon
+> get lat
+lat 56.162939
+> get mqtt.status
+...
+advert    position 56.162939, 10.203921 as "MeshMaster-7F3A" (15 of 23 byte(s) of name); 2 sent, last at 12:03:20, next at 00:03:20
+```
+
+With no position the same line reads *no position: set lat and set lon to give
+this node's observer one on the maps; nothing of it is ever sent on the radio*.
+The log says one line per advert and no coordinates in it:
+
+```
+[12:03:20] I observer: slot 1 meshview: the node's own advert (574 bytes) is handed to the broker
+```
+
+The heartbeat is unchanged: MeshMaster still receives the observer's **state**
+and nothing else, and it has no field for a position. Setting one from the exit
+node's page is phase 1.25.
 
 ## Neighbours
 
@@ -453,3 +531,13 @@ else. Nothing in this firmware decodes them, logs them or shows them; MeshMaster
 receives only the observer's state (meshmaster.dk D-46). `mqtt.owner` and
 `mqtt.email` go into the token and nowhere else; the brokers use them to show
 you your own node.
+
+**A position goes to the brokers only when its owner types one.** `lat` and
+`lon` are unset on a board out of the box, and with either of them unset nothing
+of a position is published anywhere. Once both are set they go into this node's
+own advert and to the same broker slots as everything else above — and to
+**nothing on the radio**: the advert is never transmitted, so no neighbour, no
+repeater and no stranger within range ever hears where the board stands. The
+position is not in the heartbeat either, so MeshMaster does not have it. It is
+on the local serial console (`get lat`, `get mqtt.status`) because the person
+reading that console is the person who typed it.

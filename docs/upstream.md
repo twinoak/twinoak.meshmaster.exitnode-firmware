@@ -45,7 +45,10 @@ use adds it there.
 
 ### What of MeshCore this firmware actually uses
 
-One file touches it, `src/mesh/AgentMesh.cpp`, and a bump re-reads these:
+One file *includes* it, `src/mesh/AgentMesh.cpp`; three others are **ports** of
+bytes of upstream's, cited line by line so that they compile on a host and are
+held there by a test (`src/observer/Frame.cpp`, `src/mesh/TransportScope.cpp`
+and, since task p1.24-76, `src/observer/Advert.cpp`). A bump re-reads these:
 
 | Ours | MeshCore's | What would break it |
 |---|---|---|
@@ -63,6 +66,7 @@ One file touches it, `src/mesh/AgentMesh.cpp`, and a bump re-reads these:
 | a **node discovery** (task p1.8-33) | `Mesh::createControlData` with `CTL_TYPE_NODE_DISCOVER_REQ` (`0x80`) for repeaters, sent direct on an empty path; a repeater answers `CTL_TYPE_NODE_DISCOVER_RESP` (`0x90`) with `{type|node_type}{snr}{tag}{key}`, zero hop, after a random delay, through `discover_limiter(4, 120)`, only when forwarding is on - and, since 1.18 (`f19733e4`, #3538), **only when it is not a hidden node** (`isHiddenNode()`: both advert intervals 0; `MyMesh::onControlDataRecv`, same file 789-844). For the window the responses are let through `Mesh::onRecvPacket`'s control arm (`src/Mesh.cpp:70-76`) to `AgentMesh::onControlDataRecv` | the two type nibbles, the response's layout, or the control arm's conditions (direct, high bit, no hops) |
 | the **receiver's timer** (task p1.18-66) | `Dispatcher::getAGCResetInterval()` (`src/Dispatcher.h:172`: 0 - disabled - unless the application overrides it), the timer in `Dispatcher::loop()` (`src/Dispatcher.cpp:122-136`, armed with `futureMillis(int)` so the interval is **milliseconds**), the radio's own `resetAGC()` (`src/helpers/radiolib/RadioLibWrappers.cpp:74-85`: never mid-receive, and `_noise_floor = 0` until the sampling has converged again), and upstream's companion turning it on from a setting (`examples/companion_radio/MyMesh.h:133`). `src/mesh/Receiver.h` holds the number and `AgentMesh::getAGCResetInterval()` is the one line of ours in it | the hook's name or unit, the `> 0` that means *never*, or a reset that stopped zeroing the floor - `test/test_receiver` holds all four against the pinned source on disk |
 | the **status message's figures** (task p1.8-33) | the radio's `getNoiseFloor()` (`src/helpers/radiolib/RadioLibWrappers.h:61`), the dispatcher's `getTotalAirTime()` and `getReceiveAirTime()` in milliseconds (`src/Dispatcher.h:183-184`), the board's `getBattMilliVolts()` (`variants/heltec_v3/HeltecV3Board.h:53`, `variants/heltec_v4/HeltecV4Board.cpp:43`) | a unit change, or a counter that stops being cumulative |
+| the **node's own advert** (task p1.24-76) | the bytes `AdvertDataBuilder::encodeTo` (`src/helpers/AdvertDataHelpers.cpp:4-29`, with the masks and `ADV_TYPE_CHAT` of `AdvertDataHelpers.h:7-17`, the 32 of `MAX_ADVERT_DATA_SIZE` and the name cut by `mesh::validUtf8PrefixLength`, `src/helpers/UTF8Helpers.h`) and `Mesh::createAdvert` (`src/Mesh.cpp:404-438`: the key, the timestamp, the signature over those and the app data) put together, with the header `Mesh::sendFlood` gives one (`src/Mesh.cpp:637-650`) and the frame `Packet::writeTo` writes (`src/Packet.cpp:51-63`), hashed as `Packet::calculatePacketHash` hashes it (`src/Packet.cpp:41-50`). `src/observer/Advert.cpp` is the port - the whole of `src/observer/` compiles on a host, and upstream's builder needs `Mesh.h`, a packet pool and Arduino - and the advert is published to the brokers only, never transmitted | the app data's order, a mask's value, the signed message's bytes, the flood header, or the 32 bytes an advert's app data has: `test/test_observer` reads the bytes back field by field and verifies the signature with MeshCore's own ed25519, so a bump that moved one of them is a red test |
 
 `BaseChatMesh` is deliberately **not** used: its contact table, its channels,
 its message ACKs and its reciprocal path returns are all paths that put a packet

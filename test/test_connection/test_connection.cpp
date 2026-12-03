@@ -25,6 +25,7 @@
 #include <agent/Log.h>
 #include <agent/LogRing.h>
 
+#include "observer/Advert.h"
 #include "observer/Config.h"
 #include "observer/Connection.h"
 #include "observer/Dialect.h"
@@ -154,6 +155,21 @@ class FakeClient : public Client {
     }
     return n;
   }
+  // The node's own advert (task p1.24-76): a packet message with direction `tx`, and the only
+  // message of this firmware's that has one.
+  int advertsPublished() const {
+    int n = 0;
+    for (const Published& p : published) {
+      if (p.payload.find("\"direction\":\"tx\"") != std::string::npos) n++;
+    }
+    return n;
+  }
+  const Published* lastAdvert() const {
+    for (size_t i = published.size(); i > 0; i--) {
+      if (published[i - 1].payload.find("\"direction\":\"tx\"") != std::string::npos) return &published[i - 1];
+    }
+    return nullptr;
+  }
 };
 
 // ---- the signer, the status, the log -----------------------------------------------------------
@@ -195,6 +211,46 @@ struct FixedStatus : public StatusSource {
   }
 };
 
+// The node's own advert, as the board makes it (task p1.24-76; src/observer/Observer.cpp's
+// formatAdvert): a real advert of Advert.h, signed with the identity above, formatted as a
+// packet message with direction `tx`. **No position, no advert** - and that is the default here,
+// so every test written before this one drives a board whose messages are the ones it always
+// sent, which is the whole of "with either key unset nothing changes".
+struct FixedAdvert : public AdvertSource {
+  Signer* signer = nullptr;
+  const uint8_t* pubKey = nullptr;
+  std::string originId;
+  const char* origin = "MeshMaster-TEST";
+  bool hasPosition = false;
+  int32_t latMicro = 56162939;
+  int32_t lonMicro = 10203921;
+  int asked = 0;  // how often the connections asked for one: building one signs, so it matters
+
+  size_t formatAdvert(char* out, size_t cap) override {
+    asked++;
+    if (!hasPosition || signer == nullptr || pubKey == nullptr) return 0;
+    AdvertFields a;
+    a.publicKey = pubKey;
+    a.name = origin;
+    a.latMicro = latMicro;
+    a.lonMicro = lonMicro;
+    a.atEpoch = g_epoch;
+    uint8_t raw[kAdvertFrameCap];
+    uint8_t hash[kHashSize];
+    const size_t len = buildAdvert(a, *signer, raw, sizeof raw, hash);
+    if (len == 0) return 0;
+    PacketFields f;
+    f.origin = origin;
+    f.originId = originId.c_str();
+    f.atEpoch = g_epoch;
+    f.raw = raw;
+    f.rawLen = len;
+    f.hash = hash;
+    f.direction = "tx";
+    return formatPacket(f, out, cap);
+  }
+};
+
 // Every line the connections report, through mm::logf as the board does (Observer::reportLine),
 // into the ring `dump` prints and into a vector the assertions read.
 std::vector<std::string> g_log;
@@ -223,6 +279,7 @@ struct Rig {
   FakeClient client[kSlots];
   FixedIdentity identity;
   FixedStatus status;
+  FixedAdvert advert;
   Connections link;
   ObserverSettings settings;
   std::string pubHex;
@@ -242,6 +299,9 @@ struct Rig {
 
     pubHex = identity.pubHex();
     status.originId = pubHex;
+    advert.originId = pubHex;
+    advert.signer = &identity;
+    advert.pubKey = identity.pub;
     Client* const clients[kSlots] = {&client[0], &client[1]};
     Environment env;
     env.millis = &fakeMillis;
@@ -254,6 +314,7 @@ struct Rig {
     env.caPem = "-----BEGIN CERTIFICATE-----\nTEST\n-----END CERTIFICATE-----\n";
     env.board = &board;
     link.begin(clients, env, identity, status, &reportLine, nullptr);
+    link.setAdvertSource(&advert);
 
     settings.iata = kIata;
     settings.owner = kOwner;
@@ -1190,6 +1251,182 @@ TEST(Neighbours, ASlotWhoseTemplateHasNoTypeGetsNoReport) {
   ASSERT_EQ(1u, r.client[0].published.size()) << "the status still went, to the one topic there is";
   EXPECT_EQ("mine/" + r.pubHex, r.client[0].published[0].topic);
   EXPECT_NE(std::string::npos, r.client[0].published[0].payload.find("\"status\":\"online\""));
+}
+
+// ---- the node's own advert (task p1.24-76) -------------------------------------------------------
+
+TEST(Advert, WithEitherKeyUnsetNothingIsPublishedThatWasNotPublishedBefore) {
+  // The default of every test in this file: no position, so no advert, and the slot's messages
+  // are byte for byte the ones it sent before any of this existed.
+  Rig r;
+  r.connectSlot1();
+  EXPECT_EQ(0, r.client[0].advertsPublished());
+  ASSERT_EQ(1u, r.client[0].published.size()) << "the status at connect, and nothing else";
+  const std::string one = r.packetMessage(1);
+  r.link.onPacketMessage(one.c_str(), one.size());
+  r.tick();
+  EXPECT_EQ(2u, r.client[0].published.size());
+  EXPECT_EQ(0, r.client[0].advertsPublished());
+  // Two hundred passes of the loop over three hours and twenty minutes, and the source was asked
+  // once: making an advert signs it with the node's key, so it is never built on a pass that
+  // would throw it away.
+  for (int i = 0; i < 200; i++) r.tick(60 * 1000);
+  EXPECT_EQ(0, r.client[0].advertsPublished());
+  EXPECT_EQ(1, r.advert.asked) << "once at connect, and not again before the interval is up";
+  const Connections::AdvertStats a = r.link.advertStats();
+  EXPECT_EQ(0u, a.published);
+  EXPECT_EQ(0u, a.lastEpoch);
+}
+
+TEST(Advert, WithAPositionSetItGoesToEachConnectedSlotAfterTheStatusAtConnect) {
+  Rig r;
+  r.advert.hasPosition = true;
+  r.settings.slot[1].preset = "meshmapper";
+  r.connectSlot1();
+  // The status first, then the advert: a broker sees the node before it sees the node's advert.
+  ASSERT_EQ(2u, r.client[0].published.size());
+  EXPECT_NE(std::string::npos, r.client[0].published[0].payload.find("\"status\":\"online\""));
+  const Published& adv = r.client[0].published[1];
+  EXPECT_EQ("meshcore/AAR/" + r.pubHex + "/packets", adv.topic) << "the packets topic";
+  EXPECT_EQ(0, adv.qos) << "a packet message's QoS (MQTTBridge.cpp:4263)";
+  EXPECT_FALSE(adv.retain) << "a packet message is never retained";
+  EXPECT_NE(std::string::npos, adv.payload.find("\"direction\":\"tx\""));
+  EXPECT_NE(std::string::npos, adv.payload.find("\"route\":\"F\"")) << "a flood advert";
+  EXPECT_NE(std::string::npos, adv.payload.find("\"packet_type\":\"4\"")) << "PAYLOAD_TYPE_ADVERT";
+  EXPECT_NE(std::string::npos, adv.payload.find("\"origin_id\":\"" + r.pubHex + "\""));
+  EXPECT_EQ(std::string::npos, adv.payload.find("SNR"));
+  EXPECT_EQ(std::string::npos, adv.payload.find("RSSI"));
+  EXPECT_EQ(std::string::npos, adv.payload.find("score"));
+  EXPECT_EQ(1, r.client[0].advertsPublished());
+
+  // The second slot's own connect brings its own: each connected slot is sent one.
+  r.tick(kHeapRecheckMs);
+  r.tick();
+  ASSERT_EQ(SlotState::Connecting, r.state(1));
+  r.client[1].accept();
+  r.tick();
+  ASSERT_EQ(SlotState::Connected, r.state(1));
+  EXPECT_EQ(1, r.client[1].advertsPublished());
+  EXPECT_EQ(1, r.client[0].advertsPublished()) << "slot 1 is not sent another for slot 2's connect";
+  const Connections::AdvertStats a = r.link.advertStats();
+  EXPECT_EQ(2u, a.published);
+  EXPECT_EQ(g_epoch, a.lastEpoch);
+  EXPECT_TRUE(a.scheduled);
+  // And it is counted as published on the slot, like every other message the broker took.
+  EXPECT_EQ(2u, r.link.view(0).stats.published);
+  EXPECT_NE(std::string::npos, logText().find("the node's own advert"));
+  // Nothing of the position is in the line that says so, and nothing of the advert's bytes.
+  EXPECT_EQ(std::string::npos, logText().find("56.16"));
+  EXPECT_EQ(std::string::npos, logText().find("\"direction\""));
+}
+
+TEST(Advert, ItGoesAgainEveryTwelveHoursAndNotBefore) {
+  Rig r;
+  r.advert.hasPosition = true;
+  r.connectSlot1();
+  ASSERT_EQ(1, r.client[0].advertsPublished());
+  // Eleven hours and fifty-nine minutes later: still one. (`tick(ms)` runs a pass and *then*
+  // moves the clock, so the pass that reads the new time is the next one.)
+  r.tick(11 * 60 * 60 * 1000);
+  r.tick(59 * 60 * 1000);
+  r.tick();
+  EXPECT_EQ(1, r.client[0].advertsPublished()) << "11h 59m";
+  r.tick(2 * 60 * 1000);
+  r.tick();
+  EXPECT_EQ(2, r.client[0].advertsPublished()) << "12 h";
+  // The second one is a new advert and not the first one again: its timestamp has moved, and its
+  // signature with it.
+  const Published* second = r.client[0].lastAdvert();
+  ASSERT_NE(nullptr, second);
+  EXPECT_NE(r.client[0].published[1].payload, second->payload);
+  // ...and then nothing again for another eleven hours. (Twelve more would cross the token's own
+  // renewal at 23h55m, which opens a new session and sends an advert with it.)
+  r.tick(11 * 60 * 60 * 1000);
+  r.tick();
+  EXPECT_EQ(2, r.client[0].advertsPublished());
+  EXPECT_EQ(0u, r.link.view(0).stats.renewals);
+}
+
+TEST(Advert, APositionOrANameThatChangesSendsOneAtOnce) {
+  Rig r;
+  r.advert.hasPosition = true;
+  r.connectSlot1();
+  ASSERT_EQ(1, r.client[0].advertsPublished());
+  r.tick(60 * 1000);
+  r.tick();
+  EXPECT_EQ(1, r.client[0].advertsPublished());
+  // What the board does when `set lat`, `set lon` or `set mqtt.origin` is typed
+  // (src/observer/Observer.cpp's reconfigure): the slot keeps its session and is sent one now.
+  r.advert.latMicro = 57000000;
+  r.link.advertNow();
+  r.tick();
+  EXPECT_EQ(2, r.client[0].advertsPublished());
+  EXPECT_EQ(1u, r.link.view(0).stats.connects) << "the session was not restarted for it";
+  // And the twelve hours start again from the one that just went.
+  r.tick(11 * 60 * 60 * 1000);
+  r.tick();
+  EXPECT_EQ(2, r.client[0].advertsPublished());
+  r.tick(2 * 60 * 60 * 1000);
+  r.tick();
+  EXPECT_EQ(3, r.client[0].advertsPublished());
+}
+
+TEST(Advert, AnOutboxWithNoRoomKeepsItAndASlotThatComesBackIsSentOneAgain) {
+  Rig r;
+  r.advert.hasPosition = true;
+  r.connectSlot1();
+  ASSERT_EQ(1, r.client[0].advertsPublished());
+  // A slot that loses its connection and gets it back is sent one again: a new session, and the
+  // broker it signed in to again has not seen this one.
+  r.client[0].drop();
+  r.tick();
+  ASSERT_EQ(SlotState::BackingOff, r.state(0));
+  r.tick(jittered(kFirstBackoffMs) + 1);
+  r.tick();
+  ASSERT_EQ(SlotState::Connecting, r.state(0));
+  r.client[0].accept();
+  r.tick();
+  ASSERT_EQ(SlotState::Connected, r.state(0));
+  EXPECT_EQ(2, r.client[0].advertsPublished());
+
+  // An outbox with no room: the advert waits rather than being thrown away.
+  r.advert.latMicro = 57000000;
+  r.link.advertNow();
+  r.client[0].outbox = kOutboxBytes;
+  r.tick();
+  EXPECT_EQ(2, r.client[0].advertsPublished());
+  r.client[0].outbox = 0;
+  r.tick();
+  EXPECT_EQ(3, r.client[0].advertsPublished());
+}
+
+TEST(Advert, ASlotWhoseTemplateHasNoTypeIsSentItOnTheOneTopicItHas) {
+  // Unlike the neighbours report, an advert *is* a packet message: the one topic such a template
+  // has is the topic it belongs on, and `direction` is what tells it from a received frame.
+  Rig r;
+  r.advert.hasPosition = true;
+  r.settings.slot[0].preset = "custom";
+  r.settings.slot[0].server = "wss://broker.example.org:443/mqtt";
+  r.settings.slot[0].audience = "broker.example.org";
+  r.settings.slot[0].topic = "mine/{device}";
+  r.connectSlot1();
+  ASSERT_EQ(2u, r.client[0].published.size());
+  EXPECT_EQ(1, r.client[0].advertsPublished());
+  EXPECT_EQ("mine/" + r.pubHex, r.client[0].published[1].topic);
+}
+
+TEST(Advert, NoSourceAtAllPublishesNone) {
+  // A board that never set one - and the proof that the source is the only way an advert can be
+  // made here: nothing else in this file can build one.
+  Rig r;
+  r.advert.hasPosition = true;
+  r.link.setAdvertSource(nullptr);
+  r.connectSlot1();
+  r.tick(13 * 60 * 60 * 1000);
+  r.tick();
+  EXPECT_EQ(0, r.client[0].advertsPublished());
+  EXPECT_EQ(0, r.advert.asked);
+  EXPECT_FALSE(r.link.advertStats().scheduled) << "nothing is scheduled where nothing is made";
 }
 
 int main(int argc, char** argv) {

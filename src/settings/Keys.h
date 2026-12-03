@@ -13,6 +13,12 @@
 // receiver back, in whole seconds, 0 being never. The name is the repeaters' own for the same
 // setting, and what it means is src/mesh/Receiver.h.
 //
+// Since task p1.24-76 it holds `lat` and `lon`, the node's own position, under the names the
+// observer firmware and MeshCore's own CLI give them. They are kept as **whole microdegrees** -
+// what an advert carries - and not as a 32-bit float, so that a position typed to six decimals
+// is the position published and the position `get lat` prints. `microDegrees` below is that
+// reading, and what it is for is src/observer/Advert.h.
+//
 // Since task p1.8-32 it holds the two flood-scope keys, `flood.scope` and `flood.unscoped`
 // (meshmaster.dk's D-47): what region every flood of this board carries, and whether a flooded
 // transaction's second try drops it. The names are this firmware's own - the .NET agent's two
@@ -50,6 +56,7 @@ enum class ValueKind : uint8_t {
   Preset,  // none | meshview | meshmapper | custom (src/observer/Presets.h)
   Region,  // a flood scope: a region name the firmware's region names allow, or `*` (src/mesh/TransportScope.h)
   Retry,   // retry | never: whether a flooded transaction's second try drops the scope
+  Degrees, // a position in decimal degrees within [min, max], kept as whole microdegrees (lat, lon)
 };
 
 struct KeyDef {
@@ -67,7 +74,7 @@ struct KeyDef {
 // The longest value any key accepts, and the buffer size a caller needs for one.
 constexpr size_t kMaxValueLen = 128;
 
-constexpr int kKeyCount = 33;
+constexpr int kKeyCount = 35;
 extern const KeyDef kKeys[kKeyCount];
 
 // The key called `name`, or nullptr. Exact, case-sensitive match - and one alias: `wifi.pwd`, the
@@ -85,7 +92,10 @@ bool isSecret(const KeyDef& key);
 bool validateValue(const KeyDef& key, const char* value, char* err, size_t errCap);
 
 // What is stored of a value that passed validateValue: the same bytes, except an Iata, which is
-// stored uppercase as the observer firmware stores it (CommonCLI_Observer.cpp:335-337).
+// stored uppercase as the observer firmware stores it (CommonCLI_Observer.cpp:335-337), and a
+// Degrees, which is rewritten as whole microdegrees with six decimals and so may grow (`56`
+// becomes `56.000000`). `value` is therefore a buffer of kMaxValueLen + 1 bytes, which is what
+// the parser's Command carries.
 void normalizeValue(const KeyDef& key, char* value);
 
 // What `get <key>` prints: "<key> <value>", or for a secret "<key> set" / "<key> unset", or for
@@ -102,5 +112,11 @@ float numericValue(const char* value);
 // The same at double precision, which is what the heartbeat's radio block needs: the record's
 // fields are doubles on the .NET side, and 869.618 carried through a float is 869.617981.
 double numericValueDouble(const char* value);
+
+// Whole microdegrees of a Degrees value (`lat`, `lon`): the degrees rounded to the nearest
+// microdegree, which is the unit an advert carries them in (src/observer/Advert.h). 0 for an
+// unset or unparsable value - a caller asks whether the key is set, not whether it is zero.
+// Read at double precision on purpose: a float cannot hold 56.162939 to the microdegree.
+int32_t microDegrees(const char* value);
 
 }  // namespace mm

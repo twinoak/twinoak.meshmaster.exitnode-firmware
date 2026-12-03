@@ -19,9 +19,11 @@
 #include <string>
 #include <vector>
 
+#include <SHA256.h>    // rweather/Crypto, as src/observer/Advert.cpp takes it
 #include <ed_25519.h>  // MeshCore's lib/ed25519 at the pin, compiled into this build by tools/pio/meshcore_private_libs.py
 
 #include "console/Parser.h"
+#include "observer/Advert.h"
 #include "observer/Config.h"
 #include "observer/Dialect.h"
 #include "observer/Frame.h"
@@ -144,9 +146,17 @@ TEST_P(PacketFixture, TheFormatterWritesTheObserverFirmwaresBytes) {
   const int sf = std::stoi(kv.at("sf"));
   const float snr = std::stof(kv.at("snr"));
   const float score = packetScore(snr, sf, static_cast<int>(raw.size()));
-  EXPECT_EQ(std::stoi(kv.at("score1000")), static_cast<int>(score * 1000)) << "the score formula";
+  // A `tx` fixture carries no score: the message leaves the three radio numbers out, so there is
+  // nothing for the formula to be held to (packet-tx-advert.fixture).
+  if (kv.count("score1000") != 0) {
+    EXPECT_EQ(std::stoi(kv.at("score1000")), static_cast<int>(score * 1000)) << "the score formula";
+  }
+
+  // "rx" unless the fixture says otherwise (task p1.24-76).
+  const std::string direction = kv.count("direction") != 0 ? kv.at("direction") : std::string("rx");
 
   PacketFields f;
+  f.direction = direction.c_str();
   f.origin = kv.at("origin").c_str();
   f.originId = kv.at("originId").c_str();
   f.atEpoch = static_cast<uint32_t>(std::stoul(kv.at("epoch")));
@@ -167,7 +177,46 @@ TEST_P(PacketFixture, TheFormatterWritesTheObserverFirmwaresBytes) {
 
 INSTANTIATE_TEST_SUITE_P(Fixtures, PacketFixture,
                          ::testing::Values("packet-flood-advert", "packet-direct-txt", "packet-transport-direct-trace",
-                                           "packet-transport-flood-req"));
+                                           "packet-transport-flood-req", "packet-tx-advert"));
+
+TEST(Packet, ATxMessageCarriesNoSnrNoRssiAndNoScoreEvenWhenTheyAreKnown) {
+  // MQTTPayloadBuilder.cpp:159-174 at d664d89d: the three are written inside
+  // `if (direction && strcmp(direction, "rx") == 0)` and nowhere else. The fixture is given a
+  // real SNR, a real RSSI and a real score, and its expected message has none of the three; this
+  // says the same thing of the field names, so that a reordering cannot hide it.
+  const auto kv = readFixture("packet-tx-advert");
+  const std::vector<uint8_t> raw = fromHex(kv.at("raw"));
+  const std::vector<uint8_t> hash = fromHex(kv.at("hash"));
+  PacketFields f;
+  f.direction = "tx";
+  f.origin = kv.at("origin").c_str();
+  f.originId = kv.at("originId").c_str();
+  f.atEpoch = static_cast<uint32_t>(std::stoul(kv.at("epoch")));
+  f.atMicros = static_cast<uint32_t>(std::stoul(kv.at("micros")));
+  f.raw = raw.data();
+  f.rawLen = raw.size();
+  f.hash = hash.data();
+  f.snr = std::stof(kv.at("snr"));
+  f.rssi = std::stof(kv.at("rssi"));
+  f.score = 1.0f;
+  char out[kPacketMessageCap];
+  ASSERT_GT(formatPacket(f, out, sizeof out), 0u);
+  const std::string text(out);
+  EXPECT_EQ(kv.at("expected"), text);
+  EXPECT_EQ(std::string::npos, text.find("SNR"));
+  EXPECT_EQ(std::string::npos, text.find("RSSI"));
+  EXPECT_EQ(std::string::npos, text.find("score"));
+  EXPECT_NE(std::string::npos, text.find("\"direction\":\"tx\""));
+  // The same frame as an rx message is the message it always was: the direction is the only
+  // thing that moves, and the three numbers come back with it.
+  f.direction = "rx";
+  ASSERT_GT(formatPacket(f, out, sizeof out), 0u);
+  const std::string asRx(out);
+  EXPECT_NE(std::string::npos, asRx.find("\"SNR\":\"9.5\""));
+  EXPECT_NE(std::string::npos, asRx.find("\"RSSI\":\"-84\""));
+  EXPECT_NE(std::string::npos, asRx.find("\"score\":\"1000\""));
+  EXPECT_NE(std::string::npos, asRx.find("\"direction\":\"rx\""));
+}
 
 TEST(Packet, TheThreeRadioNumbersAreLeftOutWhenUnknownAndNothingElseMoves) {
   // MQTTPayloadBuilder.cpp:311-326: NaN SNR, the RSSI sentinel and NaN score each drop their field.
@@ -829,6 +878,302 @@ TEST(Neighbours, CoreScopesGuardWouldTakeIt) {
   EXPECT_EQ("+00:00", ts.substr(26));
   EXPECT_LE(kScopesCap, 256u);
   EXPECT_NE(std::string::npos, text.find("\"self\":{\"scopes\":\"\",\"default_scope\":\"dk\"}"));
+}
+
+// ---- the node's own advert (task p1.24-76) ---------------------------------------------------
+
+namespace {
+
+// The advert read back, as MeshCore's AdvertDataParser and Packet::readFrom read it
+// (AdvertDataHelpers.cpp:39-69, Packet.cpp:65-85 at 81dbae59) - written here rather than called,
+// because this is the host and the assertions are about the bytes src/observer/Advert.cpp wrote.
+struct ReadAdvert {
+  uint8_t header = 0;
+  uint8_t pathLen = 0xFF;
+  uint8_t flags = 0;
+  uint8_t type = 0;
+  bool hasLatLon = false;
+  bool hasName = false;
+  int32_t latMicro = 0;
+  int32_t lonMicro = 0;
+  uint32_t epoch = 0;
+  std::string name;
+  std::vector<uint8_t> pubKey;
+  std::vector<uint8_t> signature;
+  std::vector<uint8_t> signedMessage;  // the key, the timestamp and the app data
+  size_t payloadLen = 0;
+
+  static int32_t int32At(const uint8_t* p) {
+    return static_cast<int32_t>(static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) |
+                                (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24));
+  }
+
+  explicit ReadAdvert(const uint8_t* raw, size_t len) {
+    if (len < 2 + kPublicKeySize + 4 + kSignatureSize + 1) return;
+    header = raw[0];
+    pathLen = raw[1];
+    const uint8_t* payload = raw + 2;
+    payloadLen = len - 2;
+    pubKey.assign(payload, payload + kPublicKeySize);
+    epoch = static_cast<uint32_t>(int32At(payload + kPublicKeySize));
+    signature.assign(payload + kPublicKeySize + 4, payload + kPublicKeySize + 4 + kSignatureSize);
+    const uint8_t* app = payload + kPublicKeySize + 4 + kSignatureSize;
+    const size_t appLen = payloadLen - (kPublicKeySize + 4 + kSignatureSize);
+    flags = app[0];
+    type = flags & 0x0F;
+    hasLatLon = (flags & kAdvLatLonMask) != 0;
+    hasName = (flags & kAdvNameMask) != 0;
+    size_t at = 1;
+    if (hasLatLon) {
+      latMicro = int32At(app + at);
+      at += 4;
+      lonMicro = int32At(app + at);
+      at += 4;
+    }
+    if (hasName && appLen > at) name.assign(reinterpret_cast<const char*>(app + at), appLen - at);
+    signedMessage.assign(payload, payload + kPublicKeySize + 4);
+    signedMessage.insert(signedMessage.end(), app, app + appLen);
+  }
+};
+
+// A position typed on the console, through the key table, as the board reads it: the text is
+// validated and normalised exactly as `set lat` does it, so the microdegrees under test are the
+// microdegrees a board would hold (src/settings/Keys.cpp).
+int32_t typedDegrees(const char* key, const char* typed) {
+  const mm::KeyDef* def = mm::findKey(key);
+  EXPECT_NE(nullptr, def) << key;
+  char err[160] = {0};
+  EXPECT_TRUE(mm::validateValue(*def, typed, err, sizeof err)) << typed << ": " << err;
+  char value[mm::kMaxValueLen + 1];
+  std::snprintf(value, sizeof value, "%s", typed);
+  mm::normalizeValue(*def, value);
+  return mm::microDegrees(value);
+}
+
+}  // namespace
+
+TEST(Advert, TheBytesAreTheAdvertMeshCoreWouldHaveBuilt) {
+  FixedIdentity id;
+  AdvertFields f;
+  f.publicKey = id.pub;
+  f.name = "MeshMaster-7F3A";
+  f.latMicro = typedDegrees("lat", "56.162939");
+  f.lonMicro = typedDegrees("lon", "10.203921");
+  f.atEpoch = 1793016000;
+  uint8_t raw[kAdvertFrameCap];
+  uint8_t hash[kHashSize];
+  const size_t len = buildAdvert(f, id, raw, sizeof raw, hash);
+  ASSERT_GT(len, 0u);
+
+  const ReadAdvert a(raw, len);
+  // Mesh.cpp:637-650 and Packet.h:8-23: a flood advert's header, and a path of no hops.
+  EXPECT_EQ(0x11, a.header) << "PAYLOAD_TYPE_ADVERT << 2 | ROUTE_TYPE_FLOOD";
+  EXPECT_EQ(0x00, a.pathLen) << "hash size 1, no hops";
+  // AdvertDataHelpers.h:7-17: a companion, with a position and a name.
+  EXPECT_EQ(kAdvTypeChat, a.type);
+  EXPECT_TRUE(a.hasLatLon);
+  EXPECT_TRUE(a.hasName);
+  EXPECT_EQ("MeshMaster-7F3A", a.name);
+  EXPECT_EQ(1793016000u, a.epoch);
+  // To the microdegree: 56.162939 is 56162939 and not 56162938, which is what a truncation of
+  // 56.162939 * 1E6 gives (AdvertDataHelpers.h:30, and src/settings/Keys.cpp's microDegrees).
+  EXPECT_EQ(56162939, a.latMicro);
+  EXPECT_EQ(10203921, a.lonMicro);
+  // The frame the message reports: an advert carrying a 15-byte name is 126 bytes.
+  EXPECT_EQ(2u + kPublicKeySize + 4u + kSignatureSize + 1u + 8u + 15u, len);
+  EXPECT_EQ(std::vector<uint8_t>(id.pub, id.pub + 32), a.pubKey);
+}
+
+TEST(Advert, TheSignatureIsTheNodesOwnAndVerifiesWithItsPublicKey) {
+  FixedIdentity id;
+  AdvertFields f;
+  f.publicKey = id.pub;
+  f.name = "Window at Grenaa";
+  f.latMicro = typedDegrees("lat", "56.162939");
+  f.lonMicro = typedDegrees("lon", "10.203921");
+  f.atEpoch = 1793016000;
+  uint8_t raw[kAdvertFrameCap];
+  uint8_t hash[kHashSize];
+  const size_t len = buildAdvert(f, id, raw, sizeof raw, hash);
+  ASSERT_GT(len, 0u);
+  const ReadAdvert a(raw, len);
+  // Mesh.cpp:426-436: over the key, the timestamp and the app data - never over the signature's
+  // own bytes. Verified with MeshCore's own ed25519, the one a repeater verifies an advert with.
+  EXPECT_EQ(1, ed25519_verify(a.signature.data(), a.signedMessage.data(), a.signedMessage.size(), id.pub));
+  // A byte of the message changed, and it does not verify: the test above is testing something.
+  std::vector<uint8_t> tampered = a.signedMessage;
+  tampered[kPublicKeySize + 4 + 1] ^= 0x01;  // the first byte of the latitude
+  EXPECT_EQ(0, ed25519_verify(a.signature.data(), tampered.data(), tampered.size(), id.pub));
+  // Nothing of the private key is in the frame.
+  const std::string frame(reinterpret_cast<const char*>(raw), len);
+  EXPECT_EQ(std::string::npos, frame.find(std::string(reinterpret_cast<const char*>(id.prv), 32)));
+}
+
+TEST(Advert, ThePacketHashIsMeshCoresOwnOverTheTypeByteAndThePayload) {
+  // Packet.cpp:41-50: SHA-256 over the payload type byte, then the payload; the first eight
+  // bytes. The message's `hash` is that, as 16 uppercase hex (packet-tx-advert.fixture).
+  FixedIdentity id;
+  AdvertFields f;
+  f.publicKey = id.pub;
+  f.name = "MeshMaster-7F3A";
+  f.latMicro = 56162939;
+  f.lonMicro = 10203921;
+  f.atEpoch = 1793016000;
+  uint8_t raw[kAdvertFrameCap];
+  uint8_t hash[kHashSize];
+  const size_t len = buildAdvert(f, id, raw, sizeof raw, hash);
+  ASSERT_GT(len, 0u);
+  SHA256 sha;
+  const uint8_t type = 0x04;  // PAYLOAD_TYPE_ADVERT
+  sha.update(&type, 1);
+  sha.update(raw + 2, len - 2);
+  uint8_t digest[32];
+  sha.finalize(digest, sizeof digest);
+  EXPECT_EQ(std::vector<uint8_t>(digest, digest + kHashSize), std::vector<uint8_t>(hash, hash + kHashSize));
+}
+
+TEST(Advert, APositionIsCarriedToTheMicrodegreeAtTheFourLimitsAndBelowZero) {
+  struct Case {
+    const char* lat;
+    const char* lon;
+    int32_t latMicro;
+    int32_t lonMicro;
+  };
+  const Case cases[] = {
+      {"56.162939", "10.203921", 56162939, 10203921},    // the exit node on the windowsill
+      {"-33.868820", "-151.209290", -33868820, -151209290},  // a negative pair
+      {"90", "180", 90000000, 180000000},                // the four limits
+      {"-90", "-180", -90000000, -180000000},
+      {"0", "0", 0, 0},
+  };
+  FixedIdentity id;
+  for (const Case& c : cases) {
+    AdvertFields f;
+    f.publicKey = id.pub;
+    f.name = "N";
+    f.latMicro = typedDegrees("lat", c.lat);
+    f.lonMicro = typedDegrees("lon", c.lon);
+    f.atEpoch = 1793016000;
+    uint8_t raw[kAdvertFrameCap];
+    uint8_t hash[kHashSize];
+    const size_t len = buildAdvert(f, id, raw, sizeof raw, hash);
+    ASSERT_GT(len, 0u) << c.lat;
+    const ReadAdvert a(raw, len);
+    EXPECT_EQ(c.latMicro, a.latMicro) << c.lat;
+    EXPECT_EQ(c.lonMicro, a.lonMicro) << c.lon;
+    EXPECT_EQ(1, ed25519_verify(a.signature.data(), a.signedMessage.data(), a.signedMessage.size(), id.pub))
+        << c.lat;
+  }
+}
+
+TEST(Advert, ANameTooLongForAnAdvertWithAPositionIsCutAtAWholeCharacter) {
+  // MAX_ADVERT_DATA_SIZE is 32 and the flags byte and the two degrees take nine of them, so a
+  // name has 23 bytes - where mqtt.origin takes 31 (src/settings/Keys.cpp). The cut is
+  // mesh::validUtf8PrefixLength's (AdvertDataHelpers.cpp:21), so it never splits a character.
+  EXPECT_EQ(23u, kAdvertNameCap);
+  FixedIdentity id;
+  AdvertFields f;
+  f.publicKey = id.pub;
+  f.latMicro = 56162939;
+  f.lonMicro = 10203921;
+  f.atEpoch = 1793016000;
+  uint8_t raw[kAdvertFrameCap];
+  uint8_t hash[kHashSize];
+
+  const char* const thirtyOne = "Grenaa windowsill at the top of";  // what mqtt.origin allows
+  ASSERT_EQ(31u, std::strlen(thirtyOne));
+  f.name = thirtyOne;
+  size_t len = buildAdvert(f, id, raw, sizeof raw, hash);
+  ASSERT_GT(len, 0u);
+  EXPECT_EQ("Grenaa windowsill at th", ReadAdvert(raw, len).name) << "23 bytes of ASCII: all 23 fit";
+  EXPECT_EQ(23u, advertNameBytes(thirtyOne));
+
+  // A name whose 23rd byte would be the first half of a two-byte character: the whole character
+  // goes, and 22 bytes are carried rather than a byte that is not a character.
+  const std::string straddling = std::string(22, 'a') + "\xC3\xB8" + "bb";
+  f.name = straddling.c_str();
+  len = buildAdvert(f, id, raw, sizeof raw, hash);
+  ASSERT_GT(len, 0u);
+  const std::string cut = ReadAdvert(raw, len).name;
+  EXPECT_EQ(std::string(22, 'a'), cut);
+  EXPECT_EQ(22u, advertNameBytes(straddling.c_str()));
+  EXPECT_EQ(straddling.substr(0, cut.size()), cut);
+
+  // An empty name: ADV_NAME_MASK is not set and the advert is the position alone.
+  f.name = "";
+  len = buildAdvert(f, id, raw, sizeof raw, hash);
+  ASSERT_GT(len, 0u);
+  const ReadAdvert bare(raw, len);
+  EXPECT_FALSE(bare.hasName);
+  EXPECT_TRUE(bare.hasLatLon);
+  EXPECT_EQ(2u + kPublicKeySize + 4u + kSignatureSize + 9u, len);
+}
+
+TEST(Advert, ItIsBuiltAnewEachTimeSoItsTimestampMoves) {
+  FixedIdentity id;
+  AdvertFields f;
+  f.publicKey = id.pub;
+  f.name = "MeshMaster-7F3A";
+  f.latMicro = 56162939;
+  f.lonMicro = 10203921;
+  f.atEpoch = 1793016000;
+  uint8_t first[kAdvertFrameCap];
+  uint8_t second[kAdvertFrameCap];
+  uint8_t hash[kHashSize];
+  const size_t a = buildAdvert(f, id, first, sizeof first, hash);
+  f.atEpoch = 1793016000 + 12 * 60 * 60;
+  const size_t b = buildAdvert(f, id, second, sizeof second, hash);
+  ASSERT_EQ(a, b);
+  EXPECT_NE(0, std::memcmp(first, second, a)) << "the timestamp, and so the signature, moved";
+  EXPECT_EQ(1793016000u + 12u * 60u * 60u, ReadAdvert(second, b).epoch);
+}
+
+TEST(Advert, NothingIsBuiltWithoutAKeyAClockOrRoom) {
+  FixedIdentity id;
+  AdvertFields f;
+  f.name = "MeshMaster-7F3A";
+  f.latMicro = 56162939;
+  f.lonMicro = 10203921;
+  f.atEpoch = 1793016000;
+  uint8_t raw[kAdvertFrameCap];
+  uint8_t hash[kHashSize];
+  EXPECT_EQ(0u, buildAdvert(f, id, raw, sizeof raw, hash)) << "no public key";
+  f.publicKey = id.pub;
+  f.atEpoch = 0;
+  EXPECT_EQ(0u, buildAdvert(f, id, raw, sizeof raw, hash)) << "no clock: an advert carries a timestamp";
+  f.atEpoch = 1793016000;
+  EXPECT_EQ(0u, buildAdvert(f, id, raw, 64, hash)) << "a buffer too small";
+  EXPECT_GT(buildAdvert(f, id, raw, sizeof raw, hash), 0u);
+}
+
+TEST(Advert, NothingInTheObserverCanHandAPacketToTheRadio) {
+  // Thomas's choice of 3 December: the brokers only, never on the air. The advert is built into a
+  // buffer and handed to a Client::publish, and there is no other way out of src/observer/ - as a
+  // grep for MeshCore's sending primitives and the airtime gate's own send, so that a line added
+  // by mistake fails here before it reaches a board. (The neighbour sweep *does* put a request on
+  // the air, and does it through NeighbourLink, which is the mesh's own seam - not one of these.)
+  const char* const forbidden[] = {"sendFlood",   "sendDirect",      "sendZeroHop", "createAdvert",
+                                   "obtainNewPacket", "releasePacket", "sendPacket",  "dispatch("};
+  const fs::path dir = fs::path(PROJECT_DIR) / "src" / "observer";
+  int files = 0;
+  for (const auto& item : fs::directory_iterator(dir)) {
+    if (!item.is_regular_file()) continue;
+    files++;
+    std::ifstream in(item.path());
+    std::string line;
+    int n = 0;
+    while (std::getline(in, line)) {
+      n++;
+      // A citation of upstream's own function in a comment is how this file says where its bytes
+      // come from; it is the call that is forbidden, so only code lines are read.
+      const size_t code = line.find_first_not_of(" \t");
+      if (code != std::string::npos && line.compare(code, 2, "//") == 0) continue;
+      for (const char* word : forbidden) {
+        EXPECT_EQ(std::string::npos, line.find(word)) << item.path().filename().string() << ":" << n << " names " << word;
+      }
+    }
+  }
+  EXPECT_GE(files, 18);
 }
 
 // ---- the rails ------------------------------------------------------------------------------
