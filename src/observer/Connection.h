@@ -46,7 +46,12 @@
 // (MQTTBridge.cpp:4263); a `status` message QoS 1 at connect and every mqtt.interval - that
 // firmware's default of five minutes (MQTTBridge.cpp:981) - retained where the preset allows
 // (:4117); and, beyond what that firmware does (it sets no will), a retained `offline` status as
-// the last will, which the task asks for. The token is renewed before it expires exactly as
+// the last will, which the task asks for. Since task p1.24-76 a slot is also sent **the node's
+// own advert**, on the packets topic with direction `tx`, which is what that firmware's
+// `mqtt.tx advert` default publishes of the self-advert its radio has just sent: after the
+// status of every connect, at once after the position or the name changes, and every
+// kAdvertIntervalMs. It goes to the brokers and nowhere else; nothing in this file can reach a
+// radio. The token is renewed before it expires exactly as
 // Token.h reads it from MQTTConnectionPolicy.h, by closing the connection and opening it with a
 // new token, since MQTT takes a password at CONNECT and nowhere after.
 //
@@ -148,6 +153,20 @@ class StatusSource {
   ~StatusSource() {}
 };
 
+// The node's own advert as a `packets` message with direction `tx` (task p1.24-76), made by
+// whoever has the identity, the position and the clock - Observer.h on the board. **0 means
+// there is none**: `lat` or `lon` is unset, or the clock is not set yet, and then nothing of it
+// is published and every message a slot sends is byte for byte the one it sent before this
+// existed. Building one signs with the node's key, so it is asked for only when one is due.
+// No slot is given a source until a board sets one, so a `Connections` with none publishes none.
+class AdvertSource {
+ public:
+  virtual size_t formatAdvert(char* out, size_t cap) = 0;
+
+ protected:
+  ~AdvertSource() {}
+};
+
 // One finished log line, with its level. The board's is the log (src/observer/Observer.cpp); the
 // test's collects them. A line here is counts and reasons - never a payload, a token or a
 // password - and test/test_connection reads the ring back to hold that.
@@ -212,6 +231,20 @@ constexpr uint32_t kMaxBackoffMs = 10 * 60 * 1000;
 constexpr uint32_t kStableMs = 120 * 1000;        // up this long clears the backoff (MQTTConnectionPolicy.h:12)
 constexpr uint32_t kConnectTimeoutMs = 60 * 1000; // no answer from the client in this long is a failure
 constexpr uint32_t kStatusIntervalMs = 5 * 60 * 1000;  // the observer firmware's mqtt.interval default (MQTTBridge.cpp:981)
+// How often the node's own advert goes to each connected slot (task p1.24-76). Twelve hours, and
+// one constant with no key for it: that is what Thomas asked for and was answered on 3 December,
+// and it is the figure a map that reads *last seen* off an advert can live with. (The phase's
+// README calls it the stock `flood.advert.interval` default; at this repository's pin that
+// default is 47 hours - examples/simple_repeater/MyMesh.cpp:905 - so the twelve are the answer
+// Thomas was given and not upstream's number. The report of task 76 says so.) An advert also
+// goes out after the `status` of every connect and at once after `lat`, `lon` or `mqtt.origin`
+// changes, so this is the quiet board's interval and nothing else.
+constexpr uint32_t kAdvertIntervalMs = 12 * 60 * 60 * 1000;
+// The buffer the advert's message is formatted into. An advert frame is at most 134 bytes
+// (Advert.h), so its `raw` is 268 characters, and the other fields of a packet message come to
+// about 350 with a 31-character origin and a 64-character key: 768 holds it with room to spare
+// and is a third of what a received packet's message needs (kPacketMessageCap).
+constexpr size_t kAdvertMessageCap = 768;
 // Keepalive for every slot on a board without PSRAM: the observer firmware's 75 s there
 // (MQTTBridge.cpp:5125-5135: Cloudflare closes an idle WebSocket at 100 s, and a preset's own
 // shorter value is not applied without PSRAM, to spare the TLS churn).
@@ -279,6 +312,21 @@ class Connections {
 
   // One packet message, already formatted (Dialect.h), for every slot that is configured.
   void onPacketMessage(const char* json, size_t len);
+
+  // ---- the node's own advert (task p1.24-76) --------------------------------------------------
+  //
+  // Who makes it; nullptr (the default) means no slot ever publishes one.
+  void setAdvertSource(AdvertSource* source) { advert_ = source; }
+  // `lat`, `lon` or `mqtt.origin` has changed: the next pass sends one to every connected slot.
+  void advertNow();
+
+  struct AdvertStats {
+    uint32_t published = 0;  // adverts the slots' clients took, over both slots
+    uint32_t lastEpoch = 0;  // when the last one went, by this board's clock; 0 = none has
+    uint32_t nextEpoch = 0;  // when the next one is due on the earliest connected slot
+    bool scheduled = false;  // false when no slot is connected: the next goes at the next connect
+  };
+  AdvertStats advertStats() const;
 
   // The neighbours report (task p1.8-33; Dialect.h's formatNeighbours, built once by the
   // Observer into a buffer that outlives this call). Offered once per cycle: when the gate says
@@ -370,6 +418,8 @@ class Connections {
     uint32_t tokenExpiresAt = 0;
     uint32_t statusDueAt = 0;
     bool statusPending = false;
+    uint32_t advertDueAt = 0;      // when the node's own advert is next due on this slot
+    bool advertPending = false;    // one is due now: a connect, or a change to the position
     bool useBundle = false;        // the chain did not end at a carried root: the core's bundle
     char lastError[kReasonCap] = {0};
     // The queue: [len lo][len hi][json]... from the front, the oldest first; a pop moves the
@@ -392,6 +442,7 @@ class Connections {
   void pumpQueue(int i);
   void pumpReport(int i);  // the neighbours report to this slot, when its outbox has drained
   void publishStatus(int i);
+  void publishAdvert(int i);  // the node's own advert, when one is due on this slot
   bool makeSlotToken(int i, char* out, size_t cap);
   void queuePush(Slot& s, const char* json, size_t len);
   void queuePop(Slot& s);
@@ -401,6 +452,9 @@ class Connections {
   Environment env_;
   Signer* signer_ = nullptr;
   StatusSource* status_ = nullptr;
+  AdvertSource* advert_ = nullptr;      // task p1.24-76; nullptr publishes no advert
+  uint32_t advertsPublished_ = 0;
+  uint32_t lastAdvertEpoch_ = 0;
   ReportLine report_ = nullptr;
   void* reportCtx_ = nullptr;
   bool linkUp_ = false;
@@ -429,6 +483,9 @@ class Connections {
   char token_[kTokenCap] = {0};
   char username_[kUsernameCap] = {0};
   char status_scratch_[kStatusMessageCap] = {0};
+  // Where the node's own advert is formatted, one slot at a time, for the same reason: no slot
+  // opens while one is being published, and both happen in loop(), one after the other.
+  char advert_scratch_[kAdvertMessageCap] = {0};
 };
 
 }  // namespace observer

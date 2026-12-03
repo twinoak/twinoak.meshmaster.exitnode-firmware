@@ -8,6 +8,7 @@
 #include <Arduino.h>
 #include <sys/time.h>
 
+#include <agent/Iso8601.h>
 #include <agent/Log.h>
 
 #include "version.h"
@@ -61,6 +62,9 @@ void Observer::begin(SettingsStore& settings, const mesh::LocalIdentity* identit
   std::snprintf(defaultOrigin_, sizeof defaultOrigin_, "MeshMaster-%.4s", publicKeyHex_);
   observer::formatClientVersion(firmwareString(), clientVersion_, sizeof clientVersion_);
   link_.begin(clients, env, signer_, *this, &Observer::reportLine, this);
+  // The node's own advert, to the brokers only (task p1.24-76): this object makes it, and makes
+  // none until `lat` and `lon` are both set.
+  link_.setAdvertSource(this);
   reconfigure();
 }
 
@@ -93,6 +97,14 @@ void Observer::readSettings() {
   view_.email = email_;
   view_.origin = origin_;
 
+  // The node's own position (task p1.24-76). Both or neither: an advert carries a latitude and a
+  // longitude together, and half a position is no position.
+  readKey(*settings_, "lat", lat_, sizeof lat_);
+  readKey(*settings_, "lon", lon_, sizeof lon_);
+  hasPosition_ = lat_[0] != '\0' && lon_[0] != '\0';
+  latMicro_ = microDegrees(lat_);
+  lonMicro_ = microDegrees(lon_);
+
   // The neighbour sweep's two keys (task p1.8-33), with the table's fallbacks.
   char buf[16];
   settings_->effective(*findKey("mqtt.neighbors"), buf, sizeof buf);
@@ -105,6 +117,14 @@ void Observer::readSettings() {
 
 void Observer::reconfigure() {
   if (settings_ == nullptr) return;
+  // What the advert carries, as it was before this read: a change to any of the three sends one
+  // at once (task p1.24-76).
+  char wasLat[sizeof lat_];
+  char wasLon[sizeof lon_];
+  char wasOrigin[sizeof origin_];
+  std::snprintf(wasLat, sizeof wasLat, "%s", lat_);
+  std::snprintf(wasLon, sizeof wasLon, "%s", lon_);
+  std::snprintf(wasOrigin, sizeof wasOrigin, "%s", origin_);
   readSettings();
   // A slot this board refuses (observer/Board.h) does not turn the observer on by itself: for
   // the question "is anything configured", it is as if empty.
@@ -117,6 +137,11 @@ void Observer::reconfigure() {
   // The connections read the same view: a slot whose URL, sign-in or topics changed starts
   // over, the others keep their sessions (Connections::configure).
   link_.configure(view_, enabled_, publicKeyHex_, clientVersion_);
+  // A position or a name that moved goes out now rather than at the next twelve hours. A slot
+  // that started over does not need telling: its connect asks for one of its own.
+  if (std::strcmp(wasLat, lat_) != 0 || std::strcmp(wasLon, lon_) != 0 || std::strcmp(wasOrigin, origin_) != 0) {
+    link_.advertNow();
+  }
 }
 
 void Observer::loop() {
@@ -226,6 +251,40 @@ void Observer::onRxFrame(const RxFrame& frame) {
   link_.onPacketMessage(packet_, packetLen_);
 }
 
+size_t Observer::formatAdvert(char* out, size_t cap) {
+  if (out == nullptr || cap == 0) return 0;
+  out[0] = '\0';
+  const mesh::LocalIdentity* id = signer_.identity();
+  if (!hasPosition_ || id == nullptr || publicKeyHex_[0] == '\0') return 0;
+
+  observer::AdvertFields a;
+  a.publicKey = id->pub_key;
+  a.name = origin();
+  a.latMicro = latMicro_;
+  a.lonMicro = lonMicro_;
+  // The clock's time, read anew every time, so the advert's timestamp moves and the site's
+  // *last seen* moves with it. No clock, no advert: an advert carries a timestamp, and a slot
+  // does not connect before the clock is set anyway (Connection.h, waiting-for-clock).
+  a.atEpoch = clock_ != nullptr ? clock_() : 0;
+
+  uint8_t raw[observer::kAdvertFrameCap];
+  uint8_t hash[observer::kHashSize];
+  const size_t len = observer::buildAdvert(a, signer_, raw, sizeof raw, hash);
+  if (len == 0) return 0;
+
+  observer::PacketFields f;
+  f.origin = origin();
+  f.originId = publicKeyHex_;
+  microsNow(clock_, f.atEpoch, f.atMicros);
+  f.raw = raw;
+  f.rawLen = len;
+  f.hash = hash;
+  // The one message an exit node sends rather than receives. A `tx` message carries no SNR, no
+  // RSSI and no score at all (Dialect.h), so the three fields below are never read.
+  f.direction = "tx";
+  return observer::formatPacket(f, out, cap);
+}
+
 size_t Observer::formatStatus(const char* status, char* out, size_t cap) {
   observer::StatusFields f;
   char radio[48];
@@ -297,6 +356,39 @@ bool Observer::slotShown(int slot) const {
   if (slot < slotsOnBoard()) return true;
   const char* preset = view_.slot[slot].preset;
   return preset != nullptr && preset[0] != '\0' && std::strcmp(preset, observer::kPresetNone) != 0;
+}
+
+void Observer::describeAdvert(char* out, size_t cap) const {
+  if (out == nullptr || cap == 0) return;
+  if (!hasPosition_) {
+    // Half a position is no position, and a bench that typed one line and not the other should
+    // read which one is missing rather than wonder why nothing happened.
+    const char* missing = lat_[0] == '\0' && lon_[0] == '\0' ? "set lat and set lon" : (lat_[0] == '\0' ? "set lat" : "set lon");
+    std::snprintf(out, cap, "no position: %s to give this node's observer one on the maps; nothing of it is ever sent on the radio",
+                  missing);
+    return;
+  }
+  const observer::Connections::AdvertStats a = link_.advertStats();
+  char last[32];
+  if (a.lastEpoch != 0) {
+    char when[24];
+    formatClock(a.lastEpoch, when, sizeof when);
+    std::snprintf(last, sizeof last, "last at %s", when);
+  } else {
+    std::snprintf(last, sizeof last, "none sent yet");
+  }
+  char next[32];
+  if (a.scheduled && a.nextEpoch != 0) {
+    char when[24];
+    formatClock(a.nextEpoch, when, sizeof when);
+    std::snprintf(next, sizeof next, "next at %s", when);
+  } else {
+    std::snprintf(next, sizeof next, "next at the next connect");
+  }
+  const size_t nameBytes = observer::advertNameBytes(origin());
+  std::snprintf(out, cap, "position %s, %s as \"%.*s\" (%u of %u byte(s) of name); %lu sent, %s, %s", lat_, lon_,
+                static_cast<int>(nameBytes), origin(), static_cast<unsigned>(nameBytes),
+                static_cast<unsigned>(observer::kAdvertNameCap), static_cast<unsigned long>(a.published), last, next);
 }
 
 void Observer::describe(char* out, size_t cap) const {

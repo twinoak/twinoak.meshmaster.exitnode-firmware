@@ -351,6 +351,8 @@ log.frames unset (off)
 display.timeout unset (0)
 flood.scope unset (dk)
 flood.unscoped unset (retry)
+lat unset
+lon unset
 mqtt.origin unset
 mqtt.iata unset
 mqtt.owner unset

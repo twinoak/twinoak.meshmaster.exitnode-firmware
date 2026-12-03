@@ -186,6 +186,8 @@ void Connections::configure(const ObserverSettings& settings, bool enabled, cons
     s.useBundle = false;
     s.tokenExpiresAt = 0;
     s.statusPending = false;
+    s.advertPending = false;  // a new session asks for one of its own when the broker says yes
+    s.advertDueAt = 0;
     s.lastError[0] = '\0';
     s.queueSize = 0;
     if (r.active) {
@@ -211,6 +213,8 @@ void Connections::stopAll() {
     s.queueSize = 0;
     s.configHash = 0;
     s.holdUntil = 0;
+    s.advertPending = false;
+    s.advertDueAt = 0;
     enter(s, SlotState::Off);
   }
 }
@@ -524,6 +528,8 @@ void Connections::pollEvents(int i) {
       s.stats.connects++;
       s.connectedAt = env_.millis();
       s.statusPending = true;
+      // The node's own advert goes out after that status, on every connect (task p1.24-76).
+      s.advertPending = true;
       s.lastError[0] = '\0';
       enter(s, SlotState::Connected);
       report(LogLevel::Info, "observer: slot %d %s: connected (root %s; %lu connects)", i + 1, s.cfg.name, rootName(s.useBundle),
@@ -588,6 +594,76 @@ void Connections::publishStatus(int i) {
   } else {
     s.statusPending = true;
   }
+}
+
+// ---- the node's own advert (task p1.24-76) -----------------------------------------------------
+
+void Connections::advertNow() {
+  for (Slot& s : slots_) s.advertPending = true;
+}
+
+void Connections::publishAdvert(int i) {
+  Slot& s = slots_[i];
+  if (advert_ == nullptr) return;
+  // **After** the status, which is the task's order: a status the client would not take yet keeps
+  // the advert waiting with it, so a broker never sees the advert of a node it has not been told
+  // about in this session.
+  if (s.statusPending) return;
+  const uint32_t now = env_.millis();
+  // Only when one is due. Making an advert signs it with the node's key, so it is never built on
+  // a pass that would throw it away - and a board with no position builds none at all.
+  if (!s.advertPending && !reached(now, s.advertDueAt)) return;
+  // No packets topic at all, which only a slot that is not active can be: an advert *is* a packet
+  // message, so unlike the neighbours report it needs no {type} of its own - a custom template
+  // without one has a single topic, and that is where this slot's packet messages go anyway.
+  if (s.topicPackets[0] == '\0') {
+    s.advertPending = false;
+    s.advertDueAt = now + kAdvertIntervalMs;
+    return;
+  }
+  const size_t len = advert_->formatAdvert(advert_scratch_, sizeof advert_scratch_);
+  if (len == 0) {
+    // No position set (or no clock yet): nothing is published and nothing is said. This slot's
+    // messages are byte for byte the ones it sent before any of this existed.
+    s.advertPending = false;
+    s.advertDueAt = now + kAdvertIntervalMs;
+    return;
+  }
+  if (clients_[i]->outboxBytes() + len > kOutboxBytes) {
+    s.advertPending = true;
+    return;
+  }
+  // The packets topic, QoS 0, not retained: a packet message's own rule (MQTTBridge.cpp:4263).
+  if (!clients_[i]->publish(s.topicPackets, advert_scratch_, len, 0, false)) {
+    s.advertPending = true;
+    return;
+  }
+  s.stats.published++;
+  s.advertPending = false;
+  s.advertDueAt = now + kAdvertIntervalMs;
+  advertsPublished_++;
+  const uint32_t epoch = env_.epoch != nullptr ? env_.epoch() : 0;
+  if (epoch != 0) lastAdvertEpoch_ = epoch;
+  report(LogLevel::Info, "observer: slot %d %s: the node's own advert (%lu bytes) is handed to the broker", i + 1, s.cfg.name,
+         static_cast<unsigned long>(len));
+}
+
+Connections::AdvertStats Connections::advertStats() const {
+  AdvertStats a;
+  a.published = advertsPublished_;
+  a.lastEpoch = lastAdvertEpoch_;
+  if (advert_ == nullptr) return a;  // nothing is scheduled where nothing is made
+  const uint32_t now = env_.millis != nullptr ? env_.millis() : 0;
+  const uint32_t epoch = env_.epoch != nullptr ? env_.epoch() : 0;
+  uint32_t soonest = 0;
+  for (const Slot& s : slots_) {
+    if (s.state != SlotState::Connected) continue;
+    const uint32_t inMs = s.advertPending || reached(now, s.advertDueAt) ? 0 : s.advertDueAt - now;
+    if (!a.scheduled || inMs < soonest) soonest = inMs;
+    a.scheduled = true;
+  }
+  if (a.scheduled && epoch != 0) a.nextEpoch = epoch + soonest / 1000u;
+  return a;
 }
 
 void Connections::pumpQueue(int i) {
@@ -689,6 +765,9 @@ void Connections::serveConnected(int i) {
     }
   }
   if (s.statusPending || reached(now, s.statusDueAt)) publishStatus(i);
+  // After the status, which is the task's order: a broker sees the node before it sees the
+  // node's advert (task p1.24-76).
+  publishAdvert(i);
   pumpReport(i);
   pumpQueue(i);
 }

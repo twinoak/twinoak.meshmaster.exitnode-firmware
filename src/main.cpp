@@ -577,6 +577,10 @@ void printMqttStatus(Stream& out) {
   // The neighbour report's schedule and its last outcome (task p1.8-33; `discover.scopes` prints the table).
   observer.describeNeighbours(line, sizeof line);
   out.printf("%s\r\n", line);
+  // The node's own advert (task p1.24-76): the position being published, under which name, and
+  // when the last one went - or that no position is set.
+  observer.describeAdvert(line, sizeof line);
+  out.printf("advert    %s\r\n", line);
   out.printf("uplink    %lu memory failure(s) so far, %lu call(s)", static_cast<unsigned long>(server.memoryFailures()),
              static_cast<unsigned long>(server.line().counters().calls));
   const mm::AgentClient::HeapCost& c = server.lastCost();
@@ -1050,6 +1054,10 @@ void onSettingChanged(const mm::KeyDef& key) {
     applyFloodSettings();  // the mesh's key and the runner's rule, re-read together
   } else if (std::strncmp(key.name, "mqtt", 4) == 0) {
     observer.reconfigure();  // mqtt.* and mqttN.*: the observer re-reads every one of its keys
+  } else if (std::strcmp(key.name, "lat") == 0 || std::strcmp(key.name, "lon") == 0) {
+    // The node's position (task p1.24-76): the observer re-reads it and, once both are set,
+    // sends its own advert to every connected broker at once.
+    observer.reconfigure();
   }
 }
 

@@ -141,7 +141,8 @@ size_t formatPacket(const PacketFields& f, char* out, size_t cap) {
   w.key("type");
   w.string("PACKET");
   w.key("direction");
-  w.string("rx");
+  const char* direction = f.direction != nullptr ? f.direction : "rx";
+  w.string(direction);
   w.key("time");
   w.string(clock);
   w.key("date");
@@ -156,18 +157,22 @@ size_t formatPacket(const PacketFields& f, char* out, size_t cap) {
   w.key("origin_id");
   w.string(f.originId);
 
-  // MQTTPayloadBuilder.cpp:311-326: the three radio numbers, each left out when unknown.
-  if (!std::isnan(f.snr)) {
-    char snr[16];
-    std::snprintf(snr, sizeof snr, "%.1f", static_cast<double>(f.snr));
-    w.key("SNR");
-    w.string(snr);
-  }
-  if (!(f.rssi == static_cast<float>(kRssiUnknown))) {
-    numberAsString(w, "RSSI", static_cast<long>(static_cast<int>(f.rssi)));
-  }
-  if (!std::isnan(f.score)) {
-    numberAsString(w, "score", static_cast<long>(static_cast<int>(f.score * 1000)));
+  // MQTTPayloadBuilder.cpp:159-174 at d664d89d: the three radio numbers belong to a received
+  // frame and are written only for one - `if (direction && strcmp(direction, "rx") == 0)` - and
+  // then each is left out when it is unknown. A `tx` message carries none of the three.
+  if (std::strcmp(direction, "rx") == 0) {
+    if (!std::isnan(f.snr)) {
+      char snr[16];
+      std::snprintf(snr, sizeof snr, "%.1f", static_cast<double>(f.snr));
+      w.key("SNR");
+      w.string(snr);
+    }
+    if (!(f.rssi == static_cast<float>(kRssiUnknown))) {
+      numberAsString(w, "RSSI", static_cast<long>(static_cast<int>(f.rssi)));
+    }
+    if (!std::isnan(f.score)) {
+      numberAsString(w, "score", static_cast<long>(static_cast<int>(f.score * 1000)));
+    }
   }
 
   // :328-342 with has_path from MQTTMessageBuilder.cpp:551: a direct route with at least one hop.

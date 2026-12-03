@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <map>
@@ -44,13 +45,14 @@ std::string setReply(const mm::KeyDef& key) {
 
 // ---- the keys -------------------------------------------------------------------------------
 
-TEST(Keys, TheTableHasTheThirtyThreeKeysTheTasksAskFor) {
+TEST(Keys, TheTableHasTheThirtyFiveKeysTheTasksAskFor) {
   // The twelve of phase 1, the receiver's timer (task p1.18-66), the two of the flood scope
-  // (task p1.8-32), the sixteen of the observer (task p1.7-26) and the two of its neighbour
-  // report (task p1.8-33), in `get`'s order.
+  // (task p1.8-32), the node's own position (task p1.24-76), the sixteen of the observer
+  // (task p1.7-26) and the two of its neighbour report (task p1.8-33), in `get`'s order.
   const char* expected[] = {"wifi.ssid",      "wifi.pass",      "meshmaster.url",  "meshmaster.token", "radio.freq",
                             "radio.bw",       "radio.sf",       "radio.cr",        "radio.tx",         "agc.reset.interval",
                             "log.level",      "log.frames",     "display.timeout", "flood.scope",      "flood.unscoped",
+                            "lat",            "lon",
                             "mqtt.origin",    "mqtt.iata",      "mqtt.owner",      "mqtt.email",       "mqtt.neighbors",
                             "mqtt.neighbors.interval",
                             "mqtt1.preset",   "mqtt1.server",   "mqtt1.audience",  "mqtt1.topic",      "mqtt1.username",
@@ -138,6 +140,8 @@ TEST(Keys, EveryKeyAcceptsAValidValueAndSetIsAcceptedForIt) {
       {"display.timeout", "300"},
       {"flood.scope", "dk-aarhus"},
       {"flood.unscoped", "never"},
+      {"lat", "56.162939"},
+      {"lon", "10.203921"},
       {"mqtt.origin", "Window at Grenaa"},
       {"mqtt.iata", "AAR"},
       {"mqtt.owner", "0123456789ABCDEF0123456789abcdef0123456789ABCDEF0123456789abcdef"},
@@ -653,6 +657,78 @@ TEST(Neighbours, TheTwoKeysTakeTheObserverFirmwaresValuesAndTheCommandTakesNoArg
   EXPECT_FALSE(x.ok);
   EXPECT_STREQ("discover.scopes takes no argument", x.error);
   EXPECT_FALSE(parseLine("discover.neighbors").ok) << "the observer firmware's other command is not here: the sweep does its discovery";
+}
+
+// ---- the node's own position (task p1.24-76) --------------------------------------------------
+
+namespace {
+
+// What is stored of a typed value: the parser's own path, validateValue then normalizeValue.
+std::string stored(const char* line) {
+  const ParseResult r = parseLine(line);
+  EXPECT_TRUE(r.ok) << line << ": " << r.error;
+  return r.ok ? r.command.value : std::string();
+}
+
+}  // namespace
+
+TEST(Position, GetLatPrintsTheSixDecimalsThatWereTyped) {
+  // The whole point of keeping whole microdegrees. 56.162939 is eight significant digits, which
+  // a 32-bit float cannot hold: the nearest float to it is 56.1629372 and `%.6f` of that is
+  // 56.162937, a position two metres north of the one that was typed. Through microdegrees it
+  // comes back as it went in.
+  EXPECT_EQ("56.162939", stored("set lat 56.162939"));
+  EXPECT_EQ("lat 56.162939", describe(*mm::findKey("lat"), "56.162939"));
+  EXPECT_EQ("10.203921", stored("set lon 10.203921"));
+  EXPECT_EQ("lon 10.203921", describe(*mm::findKey("lon"), "10.203921"));
+  EXPECT_EQ(56162939, mm::microDegrees("56.162939"));
+  EXPECT_EQ(10203921, mm::microDegrees("10.203921"));
+  // What the same value would come back as through a 32-bit float, which is what
+  // ValueKind::Float would have made of it: the reason this kind exists at all.
+  char viaFloat[32];
+  std::snprintf(viaFloat, sizeof viaFloat, "%.6f", static_cast<double>(static_cast<float>(56.162939)));
+  EXPECT_STRNE("56.162939", viaFloat) << "a float is not enough for a microdegree";
+  EXPECT_STREQ("56.162937", viaFloat);
+}
+
+TEST(Position, AValueIsKeptAsWholeMicrodegreesWithItsSixDecimals) {
+  EXPECT_EQ("56.000000", stored("set lat 56"));
+  EXPECT_EQ("-33.868820", stored("set lat -33.86882"));
+  EXPECT_EQ("0.000000", stored("set lon 0"));
+  EXPECT_EQ("0.000000", stored("set lon -0.0000004")) << "a tenth of a microdegree rounds to none";
+  EXPECT_EQ("10.203922", stored("set lon 10.2039215")) << "a seventh decimal rounds into the sixth";
+  EXPECT_EQ("-10.203922", stored("set lon -10.2039215"));
+  EXPECT_EQ("90.000000", stored("set lat 90"));
+  EXPECT_EQ("-180.000000", stored("set lon -180"));
+  EXPECT_EQ(0, mm::microDegrees("")) << "unset is no position, which a caller asks separately";
+  EXPECT_EQ(0, mm::microDegrees("north"));
+}
+
+TEST(Position, BothKeysAreUnsetByDefaultAndTheirRangesAreTheDegreesOfOne) {
+  EXPECT_EQ("lat unset", describe(*mm::findKey("lat"), nullptr)) << "no fallback: an unset position is no position";
+  EXPECT_EQ("lon unset", describe(*mm::findKey("lon"), nullptr));
+  EXPECT_EQ("lat unset", describe(*mm::findKey("lat"), ""));
+
+  EXPECT_FALSE(parseLine("set lat 91").ok);
+  EXPECT_STREQ("lat: out of range, -90..90 degrees", parseLine("set lat 91").error);
+  EXPECT_FALSE(parseLine("set lat -90.000001").ok);
+  EXPECT_FALSE(parseLine("set lon 181").ok);
+  EXPECT_STREQ("lon: out of range, -180..180 degrees", parseLine("set lon 181").error);
+  EXPECT_FALSE(parseLine("set lon -180.5").ok);
+  EXPECT_TRUE(parseLine("set lat 90").ok);
+  EXPECT_TRUE(parseLine("set lat -90").ok);
+  EXPECT_TRUE(parseLine("set lon 180").ok);
+  EXPECT_TRUE(parseLine("set lon -180").ok);
+  // A longitude is not a latitude: 100 is a place on one and nowhere on the other.
+  EXPECT_FALSE(parseLine("set lat 100").ok);
+  EXPECT_TRUE(parseLine("set lon 100").ok);
+
+  EXPECT_FALSE(parseLine("set lat 56,162939").ok) << "a decimal point, not a comma";
+  EXPECT_STREQ("lat: not a number of degrees", parseLine("set lat 56,162939").error);
+  EXPECT_FALSE(parseLine("set lat 56.16 N").ok) << "the value is the rest of the line";
+  EXPECT_FALSE(parseLine("set lat").ok);
+  EXPECT_STREQ("set lat needs a value: set lat <value>", parseLine("set lat").error);
+  EXPECT_FALSE(mm::isSecret(*mm::findKey("lat"))) << "a position is published: it is no secret";
 }
 
 int main(int argc, char** argv) {

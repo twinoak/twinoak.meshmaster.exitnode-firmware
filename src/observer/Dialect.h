@@ -13,7 +13,16 @@
 //   hash         the packet hash as 16 uppercase hex                     MQTTMessageBuilder.cpp:543-547, bytesToHex :606-622
 //   origin       the node's name (mqtt.origin, else the node name)       MQTTBridge.cpp:38-47
 //   type         "PACKET"                                                 MQTTPayloadBuilder.cpp:300
-//   direction    "rx"                                                     MQTTMessageBuilder.cpp:556 (only rx here: an exit node forwards nothing)
+//   direction    "rx" for a frame the radio received                      MQTTMessageBuilder.cpp:284 (at d664d89d:
+//                                                                         buildPacketJSONFromRaw's `is_tx ? "tx" : "rx"`)
+//                "tx" for the one message an exit node *sends* to its brokers: the node's own
+//                advert (task p1.24-76, Advert.h). It forwards nothing, so there is no other.
+//                **A `tx` message carries no SNR, no RSSI and no score at all**: the three are
+//                written only when the direction is "rx" (MQTTPayloadBuilder.cpp:159-174 at
+//                d664d89d, buildPacketMessage), and the observer firmware hands a transmitted
+//                packet 0, 0 and NaN for them anyway (MQTTBridge.cpp:4215, :4413-4415). `route`
+//                and `path` are written as for an rx frame, from the frame's own header - a
+//                flood advert is route "F" with no path (Advert.h).
 //   time         "%H:%M:%S" of the same clock read, UTC                   MQTTMessageBuilder.cpp:521-532
 //   date         "%d/%m/%Y" of the same clock read, UTC                   same
 //   len          the radio frame's length, as a string                    MQTTMessageBuilder.cpp:558; the string: MQTTPayloadBuilder.cpp:293,304
@@ -95,9 +104,10 @@ struct PacketFields {
   const uint8_t* raw = nullptr;
   size_t rawLen = 0;
   const uint8_t* hash = nullptr;  // kHashSize bytes, or nullptr for an all-zero hash
-  float snr = 0;               // NaN to leave SNR out
-  float rssi = 0;              // kRssiUnknown to leave RSSI out
-  float score = 0;             // NaN to leave score out
+  const char* direction = "rx";   // "rx", or "tx" for the node's own advert; see above
+  float snr = 0;               // NaN to leave SNR out; not written at all when direction is "tx"
+  float rssi = 0;              // kRssiUnknown to leave RSSI out; the same
+  float score = 0;             // NaN to leave score out; the same
 };
 
 // The packet message into `out`: its length, or 0 when the frame does not parse or the buffer is

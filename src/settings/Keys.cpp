@@ -56,6 +56,15 @@ const KeyDef kKeys[kKeyCount] = {
     // (normalizeValue), because that is how MeshCore writes a hashtag region's name.
     {"flood.scope", "flood_scope", ValueKind::Region, "dk", 0, 0, 1, kRegionNameCap, "the region every flood carries: a region name (dk, dk-aarhus) or * for no scope at all"},
     {"flood.unscoped", "flood_unscop", ValueKind::Retry, "retry", 0, 0, 0, 0, "retry | never: whether the second flood of a transaction drops the scope, while unscoped floods are still forwarded"},
+    // The node's own position (task p1.24-76). The names are the observer firmware's and
+    // MeshCore's own CLI's; the ranges are the degrees of a latitude and a longitude. Kept as
+    // whole microdegrees, which is what an advert carries (src/observer/Advert.h), and printed
+    // back with its six decimals. Unset by default, and an exit node with either one unset
+    // publishes no advert at all.
+    {"lat", "lat", ValueKind::Degrees, nullptr, -90.0f, 90.0f, 0, 0,
+     "the node's latitude in degrees, -90..90, to six decimals; with lon it is published in the node's advert to its brokers"},
+    {"lon", "lon", ValueKind::Degrees, nullptr, -180.0f, 180.0f, 0, 0,
+     "the node's longitude in degrees, -180..180, to six decimals; with lat it is published in the node's advert to its brokers"},
     // The observer (task p1.7-26, src/observer/): the names are the observer firmware's, the sizes
     // its MQTTPrefs buffers' (MQTTPrefsStorage.h:68-95 at d664d89d: origin 32, iata 8, owner 65,
     // email 64, host 64, username 32, password 64, topic 96, audience 64), less one for the NUL.
@@ -126,6 +135,18 @@ bool allPrintableAscii(const char* s) {
     const unsigned char c = static_cast<unsigned char>(*s);
     if (c < 0x20 || c > 0x7e) return false;
   }
+  return true;
+}
+
+// A decimal number at double precision: what a Degrees value is read with, because a float
+// cannot hold 56.162939 to the microdegree (56.162939f is 56.1629372 back).
+bool parseDouble(const char* s, double& out) {
+  if (s == nullptr || *s == '\0') return false;
+  char* end = nullptr;
+  errno = 0;
+  const double v = std::strtod(s, &end);
+  if (errno != 0 || end == s || *end != '\0' || std::isnan(v) || std::isinf(v)) return false;
+  out = v;
   return true;
 }
 
@@ -406,6 +427,22 @@ bool validateValue(const KeyDef& key, const char* value, char* err, size_t errCa
       std::snprintf(msg, sizeof msg, "%s: retry | never", key.name);
       say(err, errCap, msg);
       return false;
+
+    case ValueKind::Degrees: {
+      double v = 0;
+      if (!parseDouble(value, v)) {
+        std::snprintf(msg, sizeof msg, "%s: not a number of degrees", key.name);
+        say(err, errCap, msg);
+        return false;
+      }
+      if (v < static_cast<double>(key.min) || v > static_cast<double>(key.max)) {
+        std::snprintf(msg, sizeof msg, "%s: out of range, %g..%g degrees", key.name, static_cast<double>(key.min),
+                      static_cast<double>(key.max));
+        say(err, errCap, msg);
+        return false;
+      }
+      return true;
+    }
   }
   say(err, errCap, "unknown value kind");
   return false;
@@ -413,6 +450,16 @@ bool validateValue(const KeyDef& key, const char* value, char* err, size_t errCa
 
 void normalizeValue(const KeyDef& key, char* value) {
   if (value == nullptr) return;
+  // A position is kept as whole microdegrees - the unit an advert carries - and written back with
+  // its six decimals, so that what is stored, what `get lat` prints and what is published are one
+  // number. `set lat 56` is kept as 56.000000, and a seventh decimal is rounded into the sixth.
+  if (key.kind == ValueKind::Degrees) {
+    const int32_t micro = microDegrees(value);
+    const uint32_t magnitude = micro < 0 ? static_cast<uint32_t>(-static_cast<int64_t>(micro)) : static_cast<uint32_t>(micro);
+    std::snprintf(value, kMaxValueLen + 1, "%s%lu.%06lu", micro < 0 ? "-" : "",
+                  static_cast<unsigned long>(magnitude / 1000000u), static_cast<unsigned long>(magnitude % 1000000u));
+    return;
+  }
   // A region typed with the `#` MeshCore writes it with is stored without one: the key is made
   // from `#` and the name, so the `#` is the arithmetic's and not the setting's.
   if (key.kind == ValueKind::Region) {
@@ -456,6 +503,17 @@ double numericValueDouble(const char* value) {
   const double v = std::strtod(value, &end);
   if (errno != 0 || end == value || *end != 0 || std::isnan(v) || std::isinf(v)) return 0;
   return v;
+}
+
+int32_t microDegrees(const char* value) {
+  double v = 0;
+  if (!parseDouble(value, v)) return 0;
+  // Rounded, not truncated: strtod("56.162939") is a hair under 56.162939, so 56162938.999999 is
+  // what a million of it comes to, and a truncation would publish 56.162938. MeshCore's own
+  // AdvertDataBuilder truncates - `_lat(lat * 1E6)` into an int32_t, AdvertDataHelpers.h:30 - and
+  // is the reason the degrees are turned into microdegrees here, once, and carried as integers.
+  const double micro = v * 1000000.0;
+  return static_cast<int32_t>(micro < 0 ? -std::floor(-micro + 0.5) : std::floor(micro + 0.5));
 }
 
 }  // namespace mm
