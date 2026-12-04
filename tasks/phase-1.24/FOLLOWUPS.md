@@ -6,9 +6,13 @@ Items for a later task of this phase are tagged with it. Only the reviewer ticks
   on `master` is the version already released. Before the next release.
   *Merged on 4 December (122d85f): its `ci` run approved and green, merged in Thomas's
   browser at his word. `VERSION` on `master` is 0.7.9.*
-- [ ] **[after the release] The proof on meshview.dk:** an exit node with `lat` and `lon`
+- [x] **[after the release] The proof on meshview.dk:** an exit node with `lat` and `lon`
   set has a node record and its observer a position. Not proven before: the three nodes
   seen fed by such an advert had records already.
+  *Proven on 4 December. Thomas set `lat` and `lon` on Risskov (0.7.9) from its Settings
+  tab; within minutes meshview.dk had a node record for its key (TwinOak-Risskov, a
+  companion, with a position, advert count 1) made from one advert: direction `tx`, one
+  observation, its own, an empty path. Its observer row has the position and the role.*
 - [ ] **[next] Tasks 72 to 74 are not reviewed line by line.**
 - [ ] **[later] meshmapper.net was not looked at:** whether it reads an observer's
   position the same way.
@@ -36,3 +40,11 @@ Merged on 3 December (#89). Read: the report whole. Not read: the code, the test
 - [ ] **[later] `Dialect.h`'s line numbers for the `packets` message do not match the
   pinned commit** (pile 1.7's citations: `MQTTPayloadBuilder.cpp:259-345` is `:107-193`
   there). 76 corrected the lines it used.
+- [ ] **[next] The advert says a path-hash size of one, against D-33** (asked by Thomas on
+  4 December: *does exit-nodes use 1-byte hashes?*). On the air they do not: every flood
+  goes out at `kFloodPathHashSize`, two bytes (`src/mesh/AgentMesh.h`). But 76's advert
+  is written with `path_len` `0x00` (`src/observer/Advert.cpp` ~L104: *a path of no hops
+  with a hash size of one*), and meshview.dk reads the width off a node's advert:
+  Risskov's node record there says `hash_size` 1. It should be `0x40`, from the same
+  constant as the floods. The report said *path hash size 1* in so many words and the
+  review did not set it against D-33.
