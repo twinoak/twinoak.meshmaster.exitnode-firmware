@@ -205,7 +205,11 @@ class AgentMesh : public mesh::Mesh, public IMesh, public observer::NeighbourLin
   // decision for a request's outbound path; the reply comes back along it. meshguide's standard
   // asks repeaters for path.hash.mode >= 1 (two bytes) for their own floods, and this is the same
   // choice made for ours. Thomas, 3 October 2026: "force it to always use at least 2 bytes".
-  static constexpr uint8_t kFloodPathHashSize = 2;
+  //
+  // The number itself is `mm::kFloodPathHashSize` (agent/IMesh.h), which is the one place in the
+  // tree it is written: the observer's own advert states the same width in its `path_len` (task
+  // p1.27-80, src/observer/Advert.h) and would otherwise have said a second number.
+  static constexpr uint8_t kFloodPathHashSize = mm::kFloodPathHashSize;
 
   // And the library is told it (IMesh::floodPathHashSize, task p1.10-39), so that the one width
   // it chooses for itself - a trace to a direct neighbour - is this board's own and not one byte.

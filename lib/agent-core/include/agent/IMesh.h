@@ -40,6 +40,14 @@ namespace mm {
 constexpr size_t kMeshReplyDataCap = 184;  // a RESPONSE after its four-byte tag is never longer than a payload
 constexpr size_t kMeshPathCap = 64;        // a path's hashes, a trace's hashes and its per-hop SNRs
 
+// **The path-hash width this project chooses, in bytes** - meshmaster.dk's D-33, and the one
+// place in this tree the number is written. Everything that states a width of its own takes it
+// from here: the default of `floodPathHashSize()` below, the width `AgentMesh` floods at
+// (`src/mesh/AgentMesh.h`, which is what D-33 names), and the `path_len` of the advert the
+// observer publishes (`src/observer/Advert.h`). A width read from the air is never this one -
+// a learned path keeps the width it was learned at. The why is at `floodPathHashSize()`.
+constexpr uint8_t kFloodPathHashSize = 2;
+
 struct MeshCounters {
   uint32_t rx = 0;             // every frame that parsed
   uint32_t rxByType[16] = {};  // by payload type (0x00..0x0F, MeshCore's PAYLOAD_TYPE_*)
@@ -183,15 +191,15 @@ class IMesh {
   // repeater's key - and this is the number it chooses. Everywhere else it passes through the
   // width the claim's path carried, because the extra byte of a narrow hop belongs to no node.
   //
-  // The default is **2**, which is the rail of this repository and meshmaster.dk's D-33: path
-  // hashes are two bytes or more, never one, because two repeaters that share a first byte both
-  // repeat a packet addressed to that byte - the first bench showed exactly that, and so did job
-  // 20005 of 5 November 2026, a trace whose `86` could have been any of three repeaters. A mesh
-  // that overrides nothing floods no narrower than the rail allows. Override it only to say
-  // *wider*: 1, 2, 4 and 8 are what a trace packet can state (`isTraceableHashSize`), and a mesh
-  // answering anything else makes a trace to a direct neighbour `unsupported` rather than a frame
-  // nothing on the path can follow.
-  virtual uint8_t floodPathHashSize() const { return 2; }
+  // The default is `kFloodPathHashSize` above, **2**, which is the rail of this repository and
+  // meshmaster.dk's D-33: path hashes are two bytes or more, never one, because two repeaters
+  // that share a first byte both repeat a packet addressed to that byte - the first bench showed
+  // exactly that, and so did job 20005 of 5 November 2026, a trace whose `86` could have been
+  // any of three repeaters. A mesh that overrides nothing floods no narrower than the rail
+  // allows. Override it only to say *wider*: 1, 2, 4 and 8 are what a trace packet can state
+  // (`isTraceableHashSize`), and a mesh answering anything else makes a trace to a direct
+  // neighbour `unsupported` rather than a frame nothing on the path can follow.
+  virtual uint8_t floodPathHashSize() const { return kFloodPathHashSize; }
 
   // ------------------------------------------------------------------ the local door
 

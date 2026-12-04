@@ -111,7 +111,7 @@ To each configured slot's broker, and to nobody else:
 | `meshcore/{iata}/{device}/packets` | every packet the radio received — the frame's raw bytes as hex, its hash, type, route, lengths, SNR, RSSI, the rebroadcast score and the path — as the observer firmware's `packets` message, byte for byte | 0 | no |
 | `meshcore/{iata}/{device}/status` | `online`: the node's name and key, board, firmware, radio settings, uptime, heap, how many slots are up — at connect and every five minutes (the observer firmware's `mqtt.interval` default) | 1 | where the preset allows: meshmapper yes, meshview no (a custom slot's rule) |
 | the same topic, as the last will | `offline`, left by the broker when the connection is lost without a goodbye | 1 | as above |
-| the packets topic, again | **this node's own advert** — a companion advert with the position `lat` and `lon` give it, the name it publishes under and the clock's time, signed with the node's own key — as a `packets` message with direction `tx`, which is what the observer firmware publishes of a self-advert its radio has sent. Only while both keys are set: after the `status` of each connect, at once after `lat`, `lon` or `mqtt.origin` changes, and every twelve hours ([*A position for the observer*](#a-position-for-the-observer)) | 0 | no |
+| the packets topic, again | **this node's own advert** — a companion advert with the position `lat` and `lon` give it, the name it publishes under and the clock's time, signed with the node's own key, its path stating the **two-byte** hash width this board's floods use — as a `packets` message with direction `tx`, which is what the observer firmware publishes of a self-advert its radio has sent. Only while both keys are set: after the `status` of each connect, at once after `lat`, `lon` or `mqtt.origin` changes, and every twelve hours ([*A position for the observer*](#a-position-for-the-observer)) | 0 | no |
 | `meshcore/{iata}/{device}/neighbors` | the repeaters this node hears at **zero hops**, each with its SNR, when it was last heard and the flood regions it answers a regions request with — MeshView's *Direct neighbours* — once every `mqtt.neighbors.interval` hours (24) while `mqtt.neighbors` is on, and after `discover.scopes` ([*Neighbours*](#neighbours), task p1.8-33) | 0 | as the status |
 
 `{device}` is this node's public key, 64 uppercase hex — the same string
@@ -167,6 +167,16 @@ its timestamp moves and the site's *last seen* with it. An advert's app data is
 32 bytes and a position takes nine of them, so **a name is cut to 23 bytes**
 where `mqtt.origin` allows 31 — cut at a whole character, never in the middle of
 one. `get mqtt.status`'s `advert` line says how much of the name fits.
+
+**It says two bytes.** A frame's second byte carries the width of its path's
+hashes and the number of hops it has taken, and this advert has taken none — but
+the width is still stated, and meshview.dk reads a node's hash width off its
+advert. Every flood this board originates goes out at **two bytes**, never one,
+because two repeaters whose keys share a first byte would both repeat a packet
+addressed to that byte; so the advert states two as well, from the same constant
+the floods take theirs from. MeshCore's own default is one, which is what this
+advert said until task p1.27-80 and why the first exit node with a position was
+listed on the map as a one-byte node.
 
 **When.** To each connected slot: after the `status` of every connect, at once
 after `lat`, `lon` or `mqtt.origin` changes, and **every twelve hours**

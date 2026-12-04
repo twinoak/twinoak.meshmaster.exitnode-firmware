@@ -966,9 +966,10 @@ TEST(Advert, TheBytesAreTheAdvertMeshCoreWouldHaveBuilt) {
   ASSERT_GT(len, 0u);
 
   const ReadAdvert a(raw, len);
-  // Mesh.cpp:637-650 and Packet.h:8-23: a flood advert's header, and a path of no hops.
+  // Mesh.cpp:637-650 and Packet.h:8-23: a flood advert's header, and a path of no hops at this
+  // board's own width (the test below).
   EXPECT_EQ(0x11, a.header) << "PAYLOAD_TYPE_ADVERT << 2 | ROUTE_TYPE_FLOOD";
-  EXPECT_EQ(0x00, a.pathLen) << "hash size 1, no hops";
+  EXPECT_EQ(kAdvertPathLen, a.pathLen) << "the floods' own hash width, no hops";
   // AdvertDataHelpers.h:7-17: a companion, with a position and a name.
   EXPECT_EQ(kAdvTypeChat, a.type);
   EXPECT_TRUE(a.hasLatLon);
@@ -982,6 +983,51 @@ TEST(Advert, TheBytesAreTheAdvertMeshCoreWouldHaveBuilt) {
   // The frame the message reports: an advert carrying a 15-byte name is 126 bytes.
   EXPECT_EQ(2u + kPublicKeySize + 4u + kSignatureSize + 1u + 8u + 15u, len);
   EXPECT_EQ(std::vector<uint8_t>(id.pub, id.pub + 32), a.pubKey);
+}
+
+// Task p1.27-80. The second byte of a frame says how wide its path's hashes are, and meshview.dk
+// reads a node's width off its advert: task p1.24-76 wrote 0x00 - no hops at MeshCore's default
+// width of one - and the site listed the first exit node with a position as a one-byte node. Every
+// flood this board originates goes out at `mm::kFloodPathHashSize`, two bytes, by meshmaster.dk's
+// D-33, so the advert states that same number and takes it from that same constant.
+TEST(Advert, ThePathLenIsTheFloodsOwnHashWidthConstantAndNoHops) {
+  // The width the advert states is the width AgentMesh floods at, whatever that constant becomes:
+  // src/observer/Advert.h's kAdvertPathLen is built from it and from nothing else.
+  EXPECT_EQ(2, mm::kFloodPathHashSize) << "meshmaster.dk's D-33: two bytes or more, never one";
+  EXPECT_EQ(0x40, kAdvertPathLen) << "Packet.h:83, setPathHashSizeAndCount(2, 0): ((2 - 1) << 6) | 0";
+
+  FixedIdentity id;
+  AdvertFields f;
+  f.publicKey = id.pub;
+  f.name = "MeshMaster-7F3A";
+  f.latMicro = 56162939;
+  f.lonMicro = 10203921;
+  f.atEpoch = 1793016000;
+  uint8_t raw[kAdvertFrameCap];
+  uint8_t hash[kHashSize];
+  const size_t len = buildAdvert(f, id, raw, sizeof raw, hash);
+  ASSERT_GT(len, 0u);
+
+  // Read back as MeshCore's own Packet::readFrom reads a frame (src/observer/Frame.cpp is that
+  // port): the width in the byte's top two bits, the hop count in its low six.
+  Frame parsed;
+  ASSERT_TRUE(parseFrame(raw, len, parsed));
+  EXPECT_EQ(kAdvertPathLen, parsed.pathLen);
+  EXPECT_EQ(mm::kFloodPathHashSize, parsed.hashSize()) << "the width this board's floods state";
+  EXPECT_EQ(0, parsed.hopCount()) << "an advert of this node's has travelled no hops";
+  EXPECT_EQ(kRouteFlood, parsed.routeType());
+
+  // A path of no hops is no bytes at either width, so the frame is the same length it was before
+  // the width moved - and the packet hash is untouched, because calculatePacketHash takes
+  // path_len in only for a TRACE (Packet.cpp:41-50). Both of those are what the fixture asserts.
+  EXPECT_EQ(2u + kPublicKeySize + 4u + kSignatureSize + 1u + 8u + 15u, len);
+  SHA256 sha;
+  const uint8_t type = 0x04;  // PAYLOAD_TYPE_ADVERT
+  sha.update(&type, 1);
+  sha.update(raw + 2, len - 2);
+  uint8_t digest[32];
+  sha.finalize(digest, sizeof digest);
+  EXPECT_EQ(std::vector<uint8_t>(digest, digest + kHashSize), std::vector<uint8_t>(hash, hash + kHashSize));
 }
 
 TEST(Advert, TheSignatureIsTheNodesOwnAndVerifiesWithItsPublicKey) {

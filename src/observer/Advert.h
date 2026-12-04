@@ -35,7 +35,12 @@
 //                             ROUTE_TYPE_FLOOD (1) in the low two - 0x11, which is the header a
 //                             flood advert is transmitted with and so the one the observer
 //                             firmware publishes; `route` in the message is then "F"
-//                    [1]      path_len: hash size 1, no hops - setPathHashSizeAndCount(1, 0)
+//                    [1]      path_len: the width this board's floods go out at and no hops -
+//                             setPathHashSizeAndCount(kFloodPathHashSize, 0), which is 0x40 at
+//                             the two bytes of meshmaster.dk's D-33 (task p1.27-80). MeshCore's
+//                             own default is one byte and was this frame's until that task; the
+//                             site reads a node's width off its advert, so an advert of a
+//                             two-byte node says two
 //                    [2..]    the payload. No transport codes: ROUTE_TYPE_FLOOD carries none
 //                             (Packet.h:67), and a self-advert of ours is unscoped
 //   the hash       Packet.cpp:41-50, calculatePacketHash: SHA-256 over the payload type byte and
@@ -51,6 +56,8 @@
 
 #include <cstddef>
 #include <cstdint>
+
+#include <agent/IMesh.h>
 
 #include "Frame.h"
 #include "Token.h"
@@ -69,6 +76,15 @@ constexpr uint8_t kAdvNameMask = 0x80;
 
 // Packet.h:8-23: (PAYLOAD_TYPE_ADVERT << PH_TYPE_SHIFT) | ROUTE_TYPE_FLOOD.
 constexpr uint8_t kAdvertHeader = 0x11;
+
+// The `path_len` byte of a flood advert of **this** node: no hops, at the width every flood this
+// board originates goes out at. Mesh::sendFlood calls setPathHashSizeAndCount(path_hash_size, 0)
+// on every packet it floods (Mesh.cpp:637-650 at 81dbae59) and Packet.h:83 encodes that as
+// ((sz - 1) << 6) | n, so the width is the byte's top two bits plus one and the hop count its low
+// six. The width is `mm::kFloodPathHashSize` (agent/IMesh.h) - the number AgentMesh floods at,
+// never a second literal - which is two by meshmaster.dk's D-33, so this byte is 0x40 and not
+// MeshCore's default 0x00. meshview.dk reads a node's width off its advert.
+constexpr uint8_t kAdvertPathLen = static_cast<uint8_t>((kFloodPathHashSize - 1) << 6);
 
 // How many bytes of the name an advert that carries a position has room for: the 32 of
 // MAX_ADVERT_DATA_SIZE less the flags byte and the two int32 degrees. `mqtt.origin` takes 31
