@@ -99,9 +99,9 @@ size_t buildAdvert(const AdvertFields& f, Signer& signer, uint8_t* out, size_t c
   if (cap < 2 + payloadLen) return 0;
 
   // Mesh.cpp:637-650 (sendFlood) and Packet.cpp:51-63 (writeTo): the header a flood advert goes
-  // out with, and a path of no hops with a hash size of one.
+  // out with, and a path of no hops at the width this board's floods state (Advert.h).
   out[0] = kAdvertHeader;
-  out[1] = 0x00;
+  out[1] = kAdvertPathLen;
 
   // Mesh.cpp:404-438 (createAdvert): the key, the timestamp, the signature's room, the app data.
   uint8_t* payload = out + 2;

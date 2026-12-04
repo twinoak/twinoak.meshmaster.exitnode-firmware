@@ -25,7 +25,15 @@
 # **The frame** (src/observer/Advert.h, which cites MeshCore line by line):
 #   [0]        0x11 - PAYLOAD_TYPE_ADVERT (4) << 2 | ROUTE_TYPE_FLOOD (1), the header a flood
 #              advert is transmitted with (Mesh.cpp:637-650, Packet.h:8-23)
-#   [1]        0x00 - path_len: hash size 1, no hops (setPathHashSizeAndCount(1, 0))
+#   [1]        0x40 - path_len: hash size **2**, no hops - setPathHashSizeAndCount(2, 0), which
+#              Packet.h:83 encodes as ((sz - 1) << 6) | n. Two is the width every flood of this
+#              board goes out at (`mm::kFloodPathHashSize`, agent/IMesh.h; meshmaster.dk's D-33),
+#              and `src/observer/Advert.h`'s `kAdvertPathLen` is that number and no second one.
+#              It was 0x00 - MeshCore's default one byte - until task p1.27-80, and meshview.dk
+#              reads a node's hash width off its advert. **The packet hash does not move with
+#              it**: calculatePacketHash (Packet.cpp:41-50) takes path_len in only for a TRACE,
+#              so `hash` below is byte for byte the one task p1.24-76 wrote. Nor do `len` (126)
+#              or `payload_len` (124): a path of no hops is no bytes at either width
 #   [2..34)    the node's public key, which is `origin_id` below
 #   [34..38)   0xC040DF6A - the clock's time, uint32 little-endian: 1793016000
 #   [38..102)  the Ed25519 signature. A readable pattern here, 0x80..0xBF: **nothing in this
@@ -41,9 +49,9 @@ origin=MeshMaster-7F3A
 originId=7F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7C
 epoch=1793016000
 micros=123456
-raw=11007F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7CC040DF6A808182838485868788898A8B8C8D8E8F909192939495969798999A9B9C9D9E9FA0A1A2A3A4A5A6A7A8A9AAABACADAEAFB0B1B2B3B4B5B6B7B8B9BABBBCBDBEBF917BFA580311B39B004D6573684D61737465722D37463341
+raw=11407F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7CC040DF6A808182838485868788898A8B8C8D8E8F909192939495969798999A9B9C9D9E9FA0A1A2A3A4A5A6A7A8A9AAABACADAEAFB0B1B2B3B4B5B6B7B8B9BABBBCBDBEBF917BFA580311B39B004D6573684D61737465722D37463341
 hash=43B5FFEDB34E35B9
 snr=9.5
 rssi=-84.5
 sf=8
-expected={"timestamp":"2026-10-26T12:00:00.123456+00:00","hash":"43B5FFEDB34E35B9","origin":"MeshMaster-7F3A","type":"PACKET","direction":"tx","time":"12:00:00","date":"26/10/2026","len":"126","packet_type":"4","route":"F","payload_len":"124","raw":"11007F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7CC040DF6A808182838485868788898A8B8C8D8E8F909192939495969798999A9B9C9D9E9FA0A1A2A3A4A5A6A7A8A9AAABACADAEAFB0B1B2B3B4B5B6B7B8B9BABBBCBDBEBF917BFA580311B39B004D6573684D61737465722D37463341","origin_id":"7F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7C"}
+expected={"timestamp":"2026-10-26T12:00:00.123456+00:00","hash":"43B5FFEDB34E35B9","origin":"MeshMaster-7F3A","type":"PACKET","direction":"tx","time":"12:00:00","date":"26/10/2026","len":"126","packet_type":"4","route":"F","payload_len":"124","raw":"11407F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7CC040DF6A808182838485868788898A8B8C8D8E8F909192939495969798999A9B9C9D9E9FA0A1A2A3A4A5A6A7A8A9AAABACADAEAFB0B1B2B3B4B5B6B7B8B9BABBBCBDBEBF917BFA580311B39B004D6573684D61737465722D37463341","origin_id":"7F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7C"}

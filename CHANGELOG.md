@@ -33,7 +33,15 @@ disagree.
 
 ## v0.7.10
 
-Nothing yet.
+Pile 1.27 (`tasks/phase-1.27/`), in progress. **No method of any interface
+moved**, `kMeshReplyDataCap` and `kMeshPathCap` are 184 and 64, the contract
+fixtures' manifest commit is unmoved and MeshCore is still
+**`companion-v1.18.0`, `81dbae59`**. One **new constant** in `agent/IMesh.h`:
+`mm::kFloodPathHashSize`, 2, which is what `IMesh::floodPathHashSize()` has
+always returned and is now written once instead of in each caller (p1.27-80).
+A tree that pins this library compiles and behaves exactly as it did; the only
+way it can notice is a name of its own called `kFloodPathHashSize` in namespace
+`mm`.
 
 ## v0.7.9
 

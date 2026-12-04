@@ -308,12 +308,23 @@ TEST(Seams, NothingIsSentFromInsideOnPeerPathRecvAndTheWayBackIsTheRunnersSend) 
 TEST(Seams, TheMeshTellsTheLibraryTheWidthItFloodsAt) {
   const fs::path root(PROJECT_DIR);
   const std::string iface = readFile(root / "lib/agent-core/include/agent/IMesh.h");
-  EXPECT_NE(iface.find("virtual uint8_t floodPathHashSize() const { return 2; }"), std::string::npos)
+  EXPECT_NE(iface.find("constexpr uint8_t kFloodPathHashSize = 2;"), std::string::npos)
+      << "the rail's width is written once, in the library, and D-33 is two bytes";
+  EXPECT_NE(iface.find("virtual uint8_t floodPathHashSize() const { return kFloodPathHashSize; }"), std::string::npos)
       << "the default is the rail's width, so a mesh that overrides nothing never traces at one byte";
+
+  // And nothing states a width of its own: the board's floods and the advert the observer
+  // publishes both take that constant (task p1.27-80).
+  const std::string advert = readFile(root / "src/observer/Advert.h");
+  EXPECT_NE(advert.find("constexpr uint8_t kAdvertPathLen = static_cast<uint8_t>((kFloodPathHashSize - 1) << 6);"),
+            std::string::npos)
+      << "the advert's path_len states the floods' own width, from that constant and no literal";
 
   const std::string mesh = readFile(root / "src/mesh/AgentMesh.h");
   EXPECT_NE(mesh.find("uint8_t floodPathHashSize() const override { return kFloodPathHashSize; }"), std::string::npos)
       << "this board answers with the width its floods originate at";
+  EXPECT_NE(mesh.find("static constexpr uint8_t kFloodPathHashSize = mm::kFloodPathHashSize;"), std::string::npos)
+      << "and that width is the library's constant, not a second copy of the number";
 
   // And the runner asks, in the one place it chooses a width at all: a direct neighbour, where no
   // hop was learned. Nowhere in it is a width a literal.
