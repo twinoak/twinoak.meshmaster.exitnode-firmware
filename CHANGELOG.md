@@ -31,6 +31,10 @@ release workflow opens the next section when it moves the version on, and
 `tools/release.ps1 -Action check` fails in CI when the heading and `VERSION`
 disagree.
 
+## v0.7.10
+
+Nothing yet.
+
 ## v0.7.9
 
 Piles 1.24 and 1.25 (`tasks/phase-1.24/`, `tasks/phase-1.25/`), in progress.
