@@ -17,11 +17,28 @@ published; it receives only the observer's **state**, in the heartbeat, and
 shows it on an *Observer* card
 ([below](#what-meshmaster-shows); meshmaster.dk
 [D-46](https://github.com/twinoak/meshmaster.dk/blob/master/spec/DECISIONS.md)).
-There is no field, no form and no job in MeshMaster for any of this, and there
-is not going to be one: the brokers are somebody else's service, the sign-in is
-this node's own identity, and an installation that could turn a stranger's
-observer on would be a worse thing than the convenience is worth. This page is
-where it is written down.
+
+**Since task p1.25-78 MeshMaster may set these keys**, on the exit node's
+*Settings* tab, which took back one sentence of D-46
+([D-56](https://github.com/twinoak/meshmaster.dk/blob/master/spec/DECISIONS.md)):
+every `mqtt` and `mqttN` key of [`console.md`](console.md#keys) is reported by
+the board and can be changed from that page, a password among them —
+**write-only**, set from there and never read back, so the page says *set* or
+*not set* and shows nothing of it. There is still **no job** for any of it and
+nothing is pushed at the board: a change waits for the board's next heartbeat
+and is then applied exactly as the same line typed at the console would be, by
+the same check and the same store, and `get mqtt.status` tells the same story
+either way. Three things have not changed. The brokers are still somebody
+else's service and MeshMaster still sees nothing of what is published. The
+sign-in is still this node's own identity, and nothing of it is settable from
+anywhere. And **an observer is still opt-in**: a slot is off until a preset is
+set for it, and whoever may set one from the page is the exit node's own owner
+or an admin in a full session and nobody else — the same circle that may
+retire the exit node altogether. What that page may never do is set WiFi, the
+server's address or the token: those four keys are the console's for ever, the
+board does not report them, and an ask that named one is refused by name
+([`console.md`](console.md#what-meshmasterdk-may-set)). This page is where all
+of it is written down.
 
 ## The lines to type
 
