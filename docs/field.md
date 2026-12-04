@@ -959,3 +959,115 @@ and on a **V4**:
       board whose `update` says `other`, the press ends *refused* with `table`
       and the console's `update` shows the same table it showed before.
 
+
+## 10. Changing a setting without a cable
+
+Until the release of task p1.25-78 every setting of a board on a mast was
+typed on its serial console, and a board on a mast meant somebody with a
+cable. Now the exit node's **Settings** tab on meshmaster.dk shows what the
+board itself reports and takes a change to it
+([D-56](https://github.com/twinoak/meshmaster.dk/blob/master/spec/DECISIONS.md)),
+and the console still works and still has the last word.
+
+**What an owner can do from that page**, with no cable and nobody at the
+window:
+
+- **See every key the board reports** — 31 of them on this firmware — with
+  what each one runs on now, its bounds and the board's own one-line help as
+  the field's hint. The page is made from the board's report and from nothing
+  else, so a key this firmware added is on it the day the board runs it.
+- **Change any of them**: the radio's five, `agc.reset.interval`, the two
+  `log` keys, `display.timeout`, the two `flood` keys, `lat` and `lon`, and
+  every `mqtt` and `mqttN` key — the two broker slots and their topics
+  included.
+- **Give a broker password a new value**, which is *write-only*: the page says
+  *set* or *not set* and never shows one, no route reads one back, and the
+  audit says *a new value* or *cleared* and never the value.
+- **Empty a field to unset a key**, which puts it back on its fallback. For a
+  password an empty field means *leave it alone*, and a *Clear* box is the only
+  way to unset one.
+- **Ask for several keys at once**, which is one ask: the three radio keys
+  changed together are in force together, or none of them is.
+
+**What it cannot do, now or with a way back:**
+
+- **WiFi, the server's address and the token.** `wifi.ssid`, `wifi.pass`,
+  `meshmaster.url` and `meshmaster.token` are this console's for ever: a
+  mistake in one of them takes the board off the air, and the only way back
+  would be the cable this page is meant to save. The board does not report
+  them, so there is no field for them, and an ask that named one is refused by
+  name.
+- **Read a secret.** No password of this board can be read from anywhere -
+  there or here.
+- **Reach the board.** Every change waits for the board's **next heartbeat**,
+  which is thirty seconds to two minutes away, and an hour of silence from the
+  board ends the ask by itself. A board that has not checked in for a day has
+  the ask ended *ran out* - whoever saved the form a day ago is told so rather
+  than left waiting.
+- **Change anything because something happened.** A person makes every ask:
+  no schedule, no rule, no tick.
+- **Be set by anybody.** The exit node's own owner or an admin, in a full
+  session, and nobody else - the same circle that may retire the exit node.
+
+**What a change looks like from the board's side.** The owner presses *Apply*;
+the board hears the ask in the reply to its next heartbeat, applies it at the
+next pass of its loop — **never in the middle of a job**, and a job that was
+already running is finished first — and posts one result. Then the page says
+*applied* and shows the keys as they are now. A refusal is quoted at the key it
+names, in the board's own words: `radio.sf: out of range, 5..12` on the page is
+the same sentence the console prints. On the board, `status` says when settings
+were last set from the page and which keys — a password by its name alone — and
+`dump` has the same lines
+([`console.md`](console.md#what-meshmasterdk-may-set)).
+
+**Whichever came last is what the board runs.** A `set` typed at the window
+and a change from the page are the same store, the same check and the same
+taking effect at once; neither undoes the other afterwards, and `get <key>` at
+the console is always the truth.
+
+### ⚠ Waiting for a board on the bench
+
+Nothing of this reaches a radio or a server in a session, so all of it is
+Thomas's with a board. It needs a release of this firmware flashed and
+meshmaster.dk's pile 4.52 deployed:
+
+- [ ] **⚠ The board reports its table, once.** Within two minutes of the first
+      heartbeat the *Settings* tab of the exit node's page shows **31 keys**, in
+      the order [`console.md`](console.md#keys) lists them, grouped by the first
+      word of each name, each with its help line as the hint and its bounds as
+      the field's own. `status` on the console shows the same `revision` the page
+      was built from.
+- [ ] **⚠ The four are not there.** No field for `wifi.ssid`, `wifi.pass`,
+      `meshmaster.url` or `meshmaster.token` anywhere on that page.
+- [ ] **⚠ `display.timeout` changed from the page is in force on the board.**
+      Set it to `300` there; within two minutes `get display.timeout` says `300`
+      and the OLED's timer is the new one. The page says *applied*.
+- [ ] **⚠ A password set from the page is stored and never read back.** Set
+      `mqtt1.password` there; the page then says *set* and shows nothing of it,
+      `get mqtt1.password` says `set`, `dump` has no line with the value in it,
+      and the slot signs in with the new one.
+- [ ] **⚠ The three radio keys are in force together.** Change `radio.freq`,
+      `radio.bw` and `radio.sf` in one *Apply*: `status`'s `radio` line shows
+      all three new, and the mesh is on the new channel.
+- [ ] **⚠ One bad value refuses the whole ask.** Change `log.level` and
+      `radio.sf` together with `radio.sf` out of its range: the page quotes
+      `radio.sf: out of range, 5..12` at that field, `get log.level` is
+      unchanged, and `status`'s `the last refusal:` line says the same sentence.
+- [ ] **⚠ The revision moves on a `set` at the console, and the page asks for a
+      new report.** Type `set display.timeout 0`; `status`'s `revision` changes,
+      and within two minutes the page shows `0`.
+- [ ] **⚠ It does not move across a restart.** `reboot`; `status` shows the
+      same `revision` it showed before, and the page does not ask for a report
+      it already has.
+- [ ] **⚠ `erase confirm` moves it too**, and the page then shows every key
+      unset with its fallback.
+- [ ] **⚠ A change asked for while a job runs waits for the job.** Start a
+      `config.read` (eleven minutes) and press *Apply* on `display.timeout`: the
+      job finishes and its result is posted, and only then does `get
+      display.timeout` show the new value.
+- [ ] **⚠ A board that is away has its ask given up.** Press *Apply*, then pull
+      the board's power for over an hour: the page says the ask was given up,
+      and the board on its return reports a revision the server then asks for.
+- [ ] **⚠ The heartbeat still fits.** With every `mqtt` key set to its longest
+      value, `server` shows heartbeats still going out and no
+      `the heartbeat body did not fit` line in `dump`.

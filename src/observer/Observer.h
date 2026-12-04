@@ -171,6 +171,11 @@ class Observer : public RxTap, public observer::StatusSource, public observer::A
   uint32_t packetsFormatted() const { return formatted_; }
   uint32_t packetsNotFitting() const { return notFitting_; }
 
+  // What `mqtt.origin` runs on while it is unset: "MeshMaster-" and the first four characters of
+  // this board's own key. The key table cannot say it - it depends on the identity - so the
+  // settings report asks for it here (task p1.25-78, src/settings/Reported.h).
+  const char* defaultOrigin() const { return defaultOrigin_; }
+
  private:
   void readSettings();
   const char* origin() const;

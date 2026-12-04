@@ -39,6 +39,12 @@ class SettingsStore {
 
   bool put(const KeyDef& key, const char* value);
 
+  // Forget one setting, so the board runs on that key's fallback again. The console has no line
+  // for it - a `set` always carries a value - and meshmaster.dk's ask does: a key of an ask that
+  // carries no value is *unset it* (task p1.25-78). Forgetting one that is not there is not a
+  // failure, as forgetting a record that is not there is not.
+  bool forget(const KeyDef& key);
+
   // Forget every setting. The identity is not a setting and stays; the records below go with the
   // settings, which is right - a board whose settings are gone is about to be provisioned again,
   // and what its other application slot holds is then nobody's.

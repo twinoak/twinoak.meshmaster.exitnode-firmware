@@ -19,7 +19,7 @@ test, so it is the session the console accepts, line for line.
 | `set <key> <value>` | store a setting in NVS; it takes effect at once (see below). The value is the rest of the line, trimmed; a WiFi name with spaces is fine |
 | `get <key>` | print one setting. `wifi.pass` and `meshmaster.token` print `set` or `unset` and never the value |
 | `get` | print every setting, one per line, in the order of the table below; an unset key shows its fallback in brackets |
-| `status` | a first line in `!!` while this board's partition-table sector holds no table and the firmware is putting the old one back (`update slot`, below) — and nothing at all there otherwise — then firmware, board and reset reason, the public key, the radio and its frame counters, WiFi with this board's own address on the network and the name it announces itself by (below), time and where it came from, the server's last answer, the heartbeat, the flood scope and what each shape has earned (task p1.8-32, below), the observer (its two slots and their states, or why it is off, how many packet messages it has made and how many slots are connected), the heap, the loop task's `stack` line (below — the observer's own two tasks' `stack` lines are in `get mqtt.status`), and the uplink's kept connection with what the last call cost (task p1.8-30, below) |
+| `status` | a first line in `!!` while this board's partition-table sector holds no table and the firmware is putting the old one back (`update slot`, below) — and nothing at all there otherwise — then firmware, board and reset reason, the public key, the radio and its frame counters, WiFi with this board's own address on the network and the name it announces itself by (below), time and where it came from, the server's last answer, the heartbeat, the flood scope and what each shape has earned (task p1.8-32, below), the observer (its two slots and their states, or why it is off, how many packet messages it has made and how many slots are connected), the settings meshmaster.dk may set and what it last set (task p1.25-78, below), the heap, the loop task's `stack` line (below — the observer's own two tasks' `stack` lines are in `get mqtt.status`), and the uplink's kept connection with what the last call cost (task p1.8-30, below) |
 | `mesh` | the adverts heard: how many, how many are waiting to be posted and how many the ring dropped, and the last five with their names, roles, hops, SNR and RSSI |
 | `server` | the exit node's loop: the last heartbeat and the next, the last observation batch, the batch that went out and is still waiting for an answer (`batchid`, when there is one), the job counters, and the four error counters the heartbeat itself carries |
 | `jobs` | the airtime budget in force and what it has spent, how many claims were made, the thirteen job types this firmware advertises, and the last ten jobs with their outcome, their transaction count and when they ended. A job whose result the server **refused** carries the status it was refused with — *(refused by the server: http 400)* — and a `refused` line counts them; *(not posted)* means the result is still waiting in the buffer |
@@ -53,37 +53,37 @@ the same key: redacted on echo, `set` or `unset` in `get`.
 
 ## Keys
 
-| Key | Value | Fallback while unset |
-|---|---|---|
-| `wifi.ssid` | 1..32 characters | none: WiFi stays off |
-| `wifi.pass` | 8..63 characters, the WPA passphrase; never printed | none |
-| `meshmaster.url` | `https://host[:port][/path]`, the scheme required, at most 128 characters | `https://meshmaster.dk`: the project has one server, and this is only set to point a board elsewhere |
-| `meshmaster.token` | the agent token from `/exit-nodes/new` on the server: `mma_` and base64url; never printed | none: no call is made |
-| `radio.freq` | MHz, 150..2500 | 869.618 |
-| `radio.bw` | kHz, 7.8..500 | 62.5 |
-| `radio.sf` | 5..12 | 8 |
-| `radio.cr` | 5..8 | 8 |
-| `radio.tx` | dBm, -9..22 | 22 |
-| `agc.reset.interval` | seconds between resets of the radio's receiver, 0..3600; `0` never resets it. Whole seconds, taken by MeshCore's own dispatcher, in force from the moment it is set ([the `radio` line](#the-radio-and-frames-lines-of-status) below) | `4`, the seconds the standard profile gives the repeaters |
-| `log.level` | `error`, `warn`, `info`, `debug` | `info` |
-| `log.frames` | `on`, `off`: one log line per frame, both directions. A frame of a job in flight - the login, the request, a CLI line and its reply, a trace - is printed as hex, header, path and payload; a login that carries a password, and the `password` line of a rotation and the reply that echoes it, are printed with their encrypted bodies as one `*` per byte, which is the .NET agent's redaction of `CMD_SEND_LOGIN` and of a sensitive CLI line; an advert and the mesh's own chat are the header line only, never their bytes | `off` |
-| `display.timeout` | seconds, 0..86400: how long the OLED stays lit after a button press | `0`: it never turns off. `300` is the five minutes this firmware did before task p1.2-09 |
-| `flood.scope` | the region every flood carries: a region name of at most 30 characters (the firmware's own region-name characters — letters, digits and `-`; a leading `#` is accepted and dropped), or `*` for no transport code at all. A private region (`$name`) is refused: the setting takes names, never keys | `dk`, the Danish standard's region |
-| `flood.unscoped` | `retry`, `never`: whether the **second** flood of a transaction drops the scope, which is one try at the shape a repeater with no region map still forwards | `retry`, while unscoped floods are forwarded at all |
-| `lat` | the node's latitude in decimal degrees, -90..90. Kept to the **microdegree** — the unit an advert carries — and printed back with its six decimals, so `set lat 56.162939` is what `get lat` says and what is published; a seventh decimal is rounded into the sixth and `set lat 56` is kept as `56.000000`. With `lon` it is published in this node's own advert to its broker slots, which is what gives its observer a position on the maps ([`observer.md`](observer.md#a-position-for-the-observer)). **Nothing of it is ever sent on the radio** | none: no advert is published |
-| `lon` | the node's longitude, -180..180, by the same rules as `lat` | none: no advert is published |
-| `mqtt.origin` | 1..31 characters: the observer's name in what it publishes | `MeshMaster-` and the first four characters of the key |
-| `mqtt.iata` | three letters, any case typed, stored uppercase: the region the brokers file this node under — `AAL`, `AAR`, `BLL`, `ODE`, `CPH` or `RNN` in Denmark | none: no slot on the default topic publishes until it is set |
-| `mqtt.owner` | the owner's public key, 64 hex digits, named in the sign-in token | none: the token names no owner |
-| `mqtt.email` | the owner's email, `name@host`, at most 63 characters, named in the sign-in token | none |
-| `mqtt.neighbors` | `on`, `off`: the neighbour report — the repeaters heard at zero hops and the scopes each one answers with — published to every connected slot once per interval (task p1.8-33, [`observer.md`](observer.md#neighbours)). The observer firmware's default is `off`; here an observer is already opt-in slot by slot, and the report is why one is on | `on` |
-| `mqtt.neighbors.interval` | hours between neighbour reports, 12..336 | `24` |
-| `mqtt1.preset`, `mqtt2.preset` | `none`, `meshview`, `meshmapper` or `custom` (`get mqtt.presets`) | `none`: the slot is off |
-| `mqttN.server` | `custom` only: `wss://host[:port][/path]` or `mqtts://host[:port]`, at most 63 characters. TLS only — `ws://` and `mqtt://` are refused, because every connection this firmware makes is verified | none |
-| `mqttN.audience` | `custom` only: the broker's name as the token's audience, a host name of at most 63 characters. Set, the slot signs in with the token; unset, with `mqttN.username` and `mqttN.password` | none |
-| `mqttN.topic` | `custom` only: a topic template with `{iata}`, `{device}` (the key, uppercase hex) and `{type}` (`status`, `packets`); printable, no space, no `+` or `#`, at most 95 characters | `meshcore/{iata}/{device}/{type}` |
-| `mqttN.username` | `custom` only, 1..31 characters: for a broker that wants a username instead of a token | none |
-| `mqttN.password` | `custom` only, 1..63 characters; never printed | none |
+| Key | Value | Fallback while unset | Set from MeshMaster |
+|---|---|---|---|
+| `wifi.ssid` | 1..32 characters | none: WiFi stays off | **no** - the console's own |
+| `wifi.pass` | 8..63 characters, the WPA passphrase; never printed | none | **no** - the console's own |
+| `meshmaster.url` | `https://host[:port][/path]`, the scheme required, at most 128 characters | `https://meshmaster.dk`: the project has one server, and this is only set to point a board elsewhere | **no** - the console's own |
+| `meshmaster.token` | the agent token from `/exit-nodes/new` on the server: `mma_` and base64url; never printed | none: no call is made | **no** - the console's own |
+| `radio.freq` | MHz, 150..2500 | 869.618 | yes |
+| `radio.bw` | kHz, 7.8..500 | 62.5 | yes |
+| `radio.sf` | 5..12 | 8 | yes |
+| `radio.cr` | 5..8 | 8 | yes |
+| `radio.tx` | dBm, -9..22 | 22 | yes |
+| `agc.reset.interval` | seconds between resets of the radio's receiver, 0..3600; `0` never resets it. Whole seconds, taken by MeshCore's own dispatcher, in force from the moment it is set ([the `radio` line](#the-radio-and-frames-lines-of-status) below) | `4`, the seconds the standard profile gives the repeaters | yes |
+| `log.level` | `error`, `warn`, `info`, `debug` | `info` | yes |
+| `log.frames` | `on`, `off`: one log line per frame, both directions. A frame of a job in flight - the login, the request, a CLI line and its reply, a trace - is printed as hex, header, path and payload; a login that carries a password, and the `password` line of a rotation and the reply that echoes it, are printed with their encrypted bodies as one `*` per byte, which is the .NET agent's redaction of `CMD_SEND_LOGIN` and of a sensitive CLI line; an advert and the mesh's own chat are the header line only, never their bytes | `off` | yes |
+| `display.timeout` | seconds, 0..86400: how long the OLED stays lit after a button press | `0`: it never turns off. `300` is the five minutes this firmware did before task p1.2-09 | yes |
+| `flood.scope` | the region every flood carries: a region name of at most 30 characters (the firmware's own region-name characters — letters, digits and `-`; a leading `#` is accepted and dropped), or `*` for no transport code at all. A private region (`$name`) is refused: the setting takes names, never keys | `dk`, the Danish standard's region | yes |
+| `flood.unscoped` | `retry`, `never`: whether the **second** flood of a transaction drops the scope, which is one try at the shape a repeater with no region map still forwards | `retry`, while unscoped floods are forwarded at all | yes |
+| `lat` | the node's latitude in decimal degrees, -90..90. Kept to the **microdegree** — the unit an advert carries — and printed back with its six decimals, so `set lat 56.162939` is what `get lat` says and what is published; a seventh decimal is rounded into the sixth and `set lat 56` is kept as `56.000000`. With `lon` it is published in this node's own advert to its broker slots, which is what gives its observer a position on the maps ([`observer.md`](observer.md#a-position-for-the-observer)). **Nothing of it is ever sent on the radio** | none: no advert is published | yes |
+| `lon` | the node's longitude, -180..180, by the same rules as `lat` | none: no advert is published | yes |
+| `mqtt.origin` | 1..31 characters: the observer's name in what it publishes | `MeshMaster-` and the first four characters of the key | yes |
+| `mqtt.iata` | three letters, any case typed, stored uppercase: the region the brokers file this node under — `AAL`, `AAR`, `BLL`, `ODE`, `CPH` or `RNN` in Denmark | none: no slot on the default topic publishes until it is set | yes |
+| `mqtt.owner` | the owner's public key, 64 hex digits, named in the sign-in token | none: the token names no owner | yes |
+| `mqtt.email` | the owner's email, `name@host`, at most 63 characters, named in the sign-in token | none | yes |
+| `mqtt.neighbors` | `on`, `off`: the neighbour report — the repeaters heard at zero hops and the scopes each one answers with — published to every connected slot once per interval (task p1.8-33, [`observer.md`](observer.md#neighbours)). The observer firmware's default is `off`; here an observer is already opt-in slot by slot, and the report is why one is on | `on` | yes |
+| `mqtt.neighbors.interval` | hours between neighbour reports, 12..336 | `24` | yes |
+| `mqtt1.preset`, `mqtt2.preset` | `none`, `meshview`, `meshmapper` or `custom` (`get mqtt.presets`) | `none`: the slot is off | yes |
+| `mqttN.server` | `custom` only: `wss://host[:port][/path]` or `mqtts://host[:port]`, at most 63 characters. TLS only — `ws://` and `mqtt://` are refused, because every connection this firmware makes is verified | none | yes |
+| `mqttN.audience` | `custom` only: the broker's name as the token's audience, a host name of at most 63 characters. Set, the slot signs in with the token; unset, with `mqttN.username` and `mqttN.password` | none | yes |
+| `mqttN.topic` | `custom` only: a topic template with `{iata}`, `{device}` (the key, uppercase hex) and `{type}` (`status`, `packets`); printable, no space, no `+` or `#`, at most 95 characters | `meshcore/{iata}/{device}/{type}` | yes |
+| `mqttN.username` | `custom` only, 1..31 characters: for a broker that wants a username instead of a token | none | yes |
+| `mqttN.password` | `custom` only, 1..63 characters; never printed | none | **write-only** |
 
 The radio's fallbacks are the Danish MeshCore channel, the one the field
 repeaters run; the ranges are MeshCore's own. A `set` takes effect at once:
@@ -96,6 +96,23 @@ set, `mqtt.*` and
 `mqttN.*` make the observer read its settings again — a slot whose broker,
 sign-in or topics changed closes and connects again with the new ones, the other
 keeps its session, and no `mqtt` key needs a reboot.
+
+**The last column** is who may set the key (task p1.25-78, meshmaster.dk's
+[D-56](https://github.com/twinoak/meshmaster.dk/blob/master/spec/DECISIONS.md)).
+`yes` is a key the exit node's *Settings* tab shows with its value and takes a
+change to; **write-only** is a secret, which that page says is *set* or *not
+set* and never shows — it can be given a new value from there and never read
+back; **no** is the four that are this console's for ever, which the board
+does not report at all, so there is no field for them on that page and an ask
+that named one is refused by name. Everything the page shows comes from what
+the board itself reports — the keys in this order, the `Value` column as the
+field's rule, the `help` line as its hint and the fallback as *unset
+(fallback)* — so a key added to this firmware is on that page the day the
+board runs it, and the server keeps no list of its own. A change made there
+and a `set` typed here are the same store, the same check and the same taking
+effect at once; **whichever came last is what the board runs**. `status` says
+when settings were last set from the page and which keys, a secret by its name
+alone ([below](#what-meshmasterdk-may-set)).
 
 The `mqtt` keys are the observer's (task p1.7-26, `src/observer/`): the names
 and the shapes are the observer firmware's
@@ -288,6 +305,41 @@ connection is normally still there at the next heartbeat; a job, a hold or a
 backoff in between outlasts it, and the next call handshakes again - one
 `uplink: handshake` line, and not a failure. The two figures are what task 31
 sets the observer's gate from.
+
+### What meshmaster.dk may set
+
+```
+settings  revision 37ac4e84, 31 keys reported; wifi, the server's address and the token are this console's
+          set from meshmaster.dk at 12:01:33: 2 key(s), display.timeout, mqtt1.password
+```
+
+Since task p1.25-78 the exit node's **Settings** tab on meshmaster.dk shows
+this board's settings and takes a change to them
+([D-56](https://github.com/twinoak/meshmaster.dk/blob/master/spec/DECISIONS.md)),
+and `status` has these lines about it. Nothing of it is a job and nothing is
+pushed at the board: the board reports its keys on a route of its own, and a
+change made on that page reaches it **in the reply to its next heartbeat**,
+which is thirty seconds to two minutes away.
+
+| | |
+|---|---|
+| `revision …` | eight hex digits: the **hash of the report this board would post**. It moves when anything in that report moves - a `set` typed here, an `erase confirm`, an ask applied - and at no other time, a restart included, because it is not a counter and nothing of it is stored. The server compares it as text against the report it holds and asks for a new one whenever the two differ |
+| `N keys reported` | how many of the table's keys the page can see. The four of the `Set from MeshMaster` column's `no` are not among them, and that absence is what refuses them: the server keeps no list of keys of its own and may set only one this board reported |
+| `set from meshmaster.dk at HH:MM:SS: N key(s), …` | the last change that came from the page: when, how many keys and **their names** - a secret by its name alone, because nothing of one is printed here or anywhere else. `nothing has been set from meshmaster.dk since this board started` until one arrives; `before the clock was set` where the board had no time yet |
+| `the ask N is in hand, …` | an ask has been taken and is applied at the next pass of the loop - not inside the heartbeat it arrived in, and never in the middle of a job |
+| `the ask N was applied/refused and the result has not been taken yet` | the one result is posted at every heartbeat's turn until the server takes it |
+| `the last refusal: …` | the sentence the page quotes at the key it names. It is this console's own words for the same refusal: `radio.sf: out of range, 5..12` here is `radio.sf: out of range, 5..12` there |
+
+**An ask is these lines typed.** Every key of it goes through the same check,
+the same normalising and the same store as a `set` at this prompt, and then
+the same taking effect at once - so the page can never set a value this
+console would have refused, and a value typed here is never undone by a stale
+one from there. **All of an ask or none of it**: the keys are all checked
+before any is stored, and one refusal refuses the whole ask with that key's
+reason, because somebody who asked for three things at once wanted the three
+together. An ask that names a key this board does not have, or one of the
+console's four, is refused by name and stores nothing. The log says all of it
+too - `dump` has it - and never a value of a secret.
 
 ### The `flood` line of `status`, and `get flood.scope`
 

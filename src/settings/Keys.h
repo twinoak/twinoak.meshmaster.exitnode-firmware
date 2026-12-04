@@ -9,6 +9,13 @@
 // are typed once, kept in NVS, and printed by no command - `get` says "set" or "unset" for them
 // and never the value (README.md, "Rails that hold in every task").
 //
+// Since task p1.25-78 every row also says **who may set it** (`KeyClass` below): the server, the
+// server but never read it back, or the console alone. The four the console keeps for ever are
+// wifi.ssid, wifi.pass, meshmaster.url and meshmaster.token - WiFi, the server's address and the
+// token are no use to set from the server and a mistake in one of them takes the board off the
+// air - and they are kept by not being reported at all, because meshmaster.dk keeps no table of
+// keys and may set only a key a board has reported (its D-56).
+//
 // Since task p1.18-66 it holds `agc.reset.interval`: how often the dispatcher puts the radio's
 // receiver back, in whole seconds, 0 being never. The name is the repeaters' own for the same
 // setting, and what it means is src/mesh/Receiver.h.
@@ -59,6 +66,19 @@ enum class ValueKind : uint8_t {
   Degrees, // a position in decimal degrees within [min, max], kept as whole microdegrees (lat, lon)
 };
 
+// Which of the three classes of key a row is (task p1.25-78; meshmaster.dk's D-56 and its
+// docs/dev/exit-node-settings.md). Every row says one, and `None` is what a row that says nothing
+// reads as - a mistake and not a class, which test/test_settings_report refuses. The server keeps
+// **no table of keys of its own** and may set only what this board reports, so the word below is
+// the whole of what decides whether a key can be changed from meshmaster.dk: a key added without
+// one would be reported by accident, and that is the one mistake this enum exists to prevent.
+enum class KeyClass : uint8_t {
+  None = 0,  // no word in the row
+  Server,    // reported with its value, and set from the server
+  Secret,    // reported as *set* or *not set* and never by value, and set from the server
+  Console,   // the console's own: not reported at all, and an ask that names it is refused
+};
+
 struct KeyDef {
   const char* name;      // what the console calls it, e.g. "wifi.ssid"
   const char* nvs;       // the NVS key (15 characters at most - NVS's limit, not ours)
@@ -69,6 +89,7 @@ struct KeyDef {
   uint16_t minLen;       // text length limits, Text/Secret/Url/Token only
   uint16_t maxLen;
   const char* help;      // one line for `help`
+  KeyClass cls;          // who may set it: the server, the server but never read it, or the console
 };
 
 // The longest value any key accepts, and the buffer size a caller needs for one.
@@ -112,6 +133,48 @@ float numericValue(const char* value);
 // The same at double precision, which is what the heartbeat's radio block needs: the record's
 // fields are doubles on the .NET side, and 869.618 carried through a float is 869.617981.
 double numericValueDouble(const char* value);
+
+// ---- what the server is told, and what it may set (task p1.25-78) ----------------------------
+//
+// The whole of meshmaster.dk's side of this table is the report the board posts: the server keeps
+// no table of keys and may set only a key the board reported, so *not reported* is what refuses
+// `wifi.ssid`, `wifi.pass`, `meshmaster.url` and `meshmaster.token` - not a list the server keeps.
+// The report's shape is that repository's docs/dev/exit-node-settings.md; src/settings/Reported.h
+// is this board's provider over it.
+
+// Whether the server is told about this key at all, and therefore whether it may set it. False
+// for every KeyClass::Console row and true for the other two.
+bool isReported(const KeyDef& key);
+
+// The contract's kind for a key: `text`, `secret`, `integer`, `decimal`, `onOff` or `choice`, and
+// nothing else. Every finer kind of this table - a URL, an email, a hexadecimal key, a region
+// name, an MQTT topic - comes across as `text` with its two lengths and its help line, because
+// **the board is what validates** and a page that half-knew the rule would refuse what the board
+// would have taken.
+const char* contractKind(const KeyDef& key);
+
+// A `choice` key's words, in the order a form is to show them, and nullptr with a count of 0 for
+// every other kind. The array is static and borrowed.
+const char* const* keyChoices(const KeyDef& key, int& count);
+
+// Whether the report carries this key's two lengths (`text` and `secret`) or its two numbers
+// (`integer` and `decimal`). Neither for `onOff` and `choice`, whose values are a closed list.
+bool keyHasLengths(const KeyDef& key);
+bool keyHasRange(const KeyDef& key);
+
+// A bound of the table as the report carries it. `KeyDef`'s two are floats and
+// `static_cast<double>(7.8f)` is 7.800000190734863 - a `min` the page would refuse 7.8 against
+// while this console takes it - so this is the shortest decimal that reads back as the same float.
+double reportedNumber(float v);
+
+// What the server is told the value is: the same bytes `get <key>` prints after the key's name,
+// or nullptr for a key that is unset - the board then runs on its fallback - and for every
+// secret, always and at every revision. `stored` is nullptr or "" when the key is unset.
+const char* reportedValue(const KeyDef& key, const char* stored);
+
+// The reported keys, in the table's own order, which is the order the page shows them in.
+int reportedKeyCount();
+const KeyDef* reportedKeyAt(int i);
 
 // Whole microdegrees of a Degrees value (`lat`, `lon`): the degrees rounded to the nearest
 // microdegree, which is the unit an advert carries them in (src/observer/Advert.h). 0 for an

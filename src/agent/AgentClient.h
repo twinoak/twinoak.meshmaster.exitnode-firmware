@@ -98,6 +98,15 @@ class AgentClient : public IUplink, private uplink::Transport {
   // asked for. Down the same path every other call goes down - the kept connection, the verified
   // chain, the one Authorization header - and `notFound` is the one 404.
   bool postUpdateResult(long long updateId, const char* body, size_t len, bool& notFound) override;
+  // POST /agent/v1/settings/report and POST /agent/v1/settings/{id}/result (task p1.25-78): the
+  // two things an exit node whose settings may be set from its page sends back. Not jobs' routes,
+  // for an update's reason - the settings of the board that *is* the exit node have no repeater in
+  // them - and down the same path as every other call: the kept connection, the verified chain,
+  // the one Authorization header. `refused` is the 400 the server answers a report it will not
+  // store, naming the field; `notFound` is the one 404 of a result, an id that is not this exit
+  // node's. Both are answers and not failures to back off from (agent/IUplink.h).
+  bool postSettingsReport(const char* body, size_t len, bool& refused) override;
+  bool postSettingsResult(long long askId, const char* body, size_t len, bool& notFound) override;
 
   // ---- the firmware routes (task p1.15-59) ---------------------------------------------------
   //

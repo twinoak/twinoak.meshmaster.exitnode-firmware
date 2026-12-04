@@ -52,6 +52,13 @@ bool SettingsStore::put(const KeyDef& key, const char* value) {
   return prefs_.putString(key.nvs, value) > 0;
 }
 
+bool SettingsStore::forget(const KeyDef& key) {
+  if (!open_) return false;
+  // A key that was never there is already forgotten, and that is not a failure.
+  if (!prefs_.isKey(key.nvs)) return true;
+  return prefs_.remove(key.nvs);
+}
+
 bool SettingsStore::eraseAll() {
   if (!open_) return false;
   return prefs_.clear();

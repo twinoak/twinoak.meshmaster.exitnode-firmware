@@ -13,6 +13,7 @@
 
 #include "TlsRoots.h"
 #include "platform/TlsHeap.h"
+#include "settings/Reported.h"
 
 // The ESP32 core's certificate bundle: the Mozilla roots as libmbedtls.a of the arduino-esp32
 // framework carries them (CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL in its sdkconfig).
@@ -24,7 +25,20 @@ namespace mm {
 namespace {
 
 constexpr int kMbedtlsCertVerifyFailed = -0x2700;  // MBEDTLS_ERR_X509_CERT_VERIFY_FAILED
-constexpr size_t kBodyCap = 2048;                  // the config and heartbeat answers are a few hundred bytes
+constexpr size_t kBodyCap = 2048;                  // the config and other answers are a few hundred bytes
+
+// **The heartbeat's reply alone is larger** since task p1.25-78, because meshmaster.dk may carry a
+// settings ask in it and an ask names keys of this board's own table. The arithmetic, over the 31
+// keys this firmware reports: 22 characters of JSON a key (`{"key":"","value":""},`), 372
+// characters of names, every text and secret value at the length this board reported for it with
+// every character of one escaped, and every number at the contract's own 192 - which is what
+// meshmaster.dk bounds a number's *text* by, since it checks the number and not its length. It
+// comes to 4 671 characters of ask with some 500 for the rest of a reply, and
+// test/test_settings_report does that sum over the table rather than over this comment. The
+// figure itself is `mm::settings::kHeartbeatReplyCap` (src/settings/Reported.h), beside the table
+// it is made of. (`mm::SettingsAskKeys::kTextCap` is 2 048, so the longest ask this table can be
+// sent is handed over truncated and refused whole - but it is read into this buffer first, which
+// is why the figure is the server's bound and not the library's.)
 
 // The lowest free heap seen during a call (task p1.8-30) is read from src/platform/TlsHeap.h's
 // wrapper of mbedtls's allocator, which every allocation mbedtls makes passes through - the
@@ -551,7 +565,7 @@ bool AgentClient::postHeartbeat(const Heartbeat& hb, HeartbeatReply& reply) {
     return false;
   }
 
-  static char body[kBodyCap];
+  static char body[settings::kHeartbeatReplyCap];
   size_t bodyLen = 0;
   Call c;
   if (!call("POST", "/agent/v1/heartbeat", requestJson, len, body, sizeof body, bodyLen, c)) {
@@ -777,6 +791,56 @@ bool AgentClient::postUpdateResult(long long updateId, const char* requestBody, 
     return false;
   }
   LOG_I("server: the result of update %lld was taken", updateId);
+  return true;
+}
+
+// POST /agent/v1/settings/report (task p1.25-78, meshmaster.dk's docs/dev/exit-node-settings.md
+// §1): this board's own table of keys, as `mm::writeSettingsReport` wrote it from
+// src/settings/Reported.h. Not a job's route, for an update's reason: the settings of the board
+// that *is* the exit node have no repeater in them. The 400 is the server's verdict on the body -
+// a bound overrun, a kind it does not know, a key named twice, a `secret` with a `value` in it -
+// and nothing of such a report is stored, so it is an answer and not a failure to back off from.
+bool AgentClient::postSettingsReport(const char* requestBody, size_t len, bool& refused) {
+  refused = false;
+  size_t bodyLen = 0;
+  Call c;
+  if (!call("POST", "/agent/v1/settings/report", requestBody, len, g_jobReply, sizeof g_jobReply, bodyLen, c)) {
+    LOG_W("server: the settings report: no reply: %s", c.error);
+    return false;
+  }
+  if (!c.ok) {
+    refused = c.httpStatus == 400;
+    LOG_W("server: the settings report: http %d%s", c.httpStatus,
+          refused ? " - the server will not store it, and it names the field below" : "");
+    if (bodyLen > 0) LOG_D("server: body (%u bytes): %.200s", static_cast<unsigned>(bodyLen), g_jobReply);
+    return false;
+  }
+  LOG_I("server: the settings report was taken (%u bytes)", static_cast<unsigned>(len));
+  return true;
+}
+
+// POST /agent/v1/settings/{id}/result: what this board did with an ask. `notFound` is the one 404 -
+// an id that is not this exit node's, or is no ask at all - which is `postUpdateResult`'s shape
+// exactly, and a result the server already has is a 200 with the first one standing, so this is
+// safe for the loop to post again until it is taken.
+bool AgentClient::postSettingsResult(long long askId, const char* requestBody, size_t len, bool& notFound) {
+  notFound = false;
+  char endpoint[64];
+  std::snprintf(endpoint, sizeof endpoint, "/agent/v1/settings/%lld/result", askId);
+  size_t bodyLen = 0;
+  Call c;
+  if (!call("POST", endpoint, requestBody, len, g_jobReply, sizeof g_jobReply, bodyLen, c)) {
+    LOG_W("server: the result of the settings ask %lld: no reply: %s", askId, c.error);
+    return false;
+  }
+  if (!c.ok) {
+    notFound = c.httpStatus == 404;
+    LOG_W("server: the result of the settings ask %lld: http %d%s", askId, c.httpStatus,
+          notFound ? " - the server does not know this ask" : "");
+    if (bodyLen > 0) LOG_D("server: body (%u bytes): %.200s", static_cast<unsigned>(bodyLen), g_jobReply);
+    return false;
+  }
+  LOG_I("server: the result of the settings ask %lld was taken", askId);
   return true;
 }
 

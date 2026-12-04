@@ -66,6 +66,7 @@
 #include "platform/TableBytes.h"
 #include "platform/TableFlash.h"
 #include "platform/TlsHeap.h"
+#include "settings/Reported.h"
 #include "settings/Store.h"
 #include "update/Ask.h"
 #include "update/Fetch.h"
@@ -127,6 +128,18 @@ bool updaterReady = false;
 // six seams are task 59's record store, task 60's clock and restart, and the three small classes
 // below.
 mm::update::Asked asked;
+
+// This board's settings, as its page on meshmaster.dk sees them (task p1.25-78). It is the loop's
+// `ISettingsProvider`: the heartbeat's `settings` member and its revision come from it, the ask in
+// the reply goes to it, and the report and the result are posted for it. The machine is portable
+// (src/settings/Reported.h) and its one seam is the store below; the two buffers are the RAM the
+// library allocates none of, and they are this file's because the library's rule is that the
+// caller owns them.
+mm::settings::Reported reported;
+// Where an ask's keys are copied as a reply is read, and where a report or a result is written
+// before it goes out. Statics, because the loop keeps the pointers for as long as it runs.
+mm::SettingsAskKeys settingsAskKeys;
+char settingsBody[mm::settings::kSettingsBodyCap];
 
 uint32_t uplinkMemoryFailuresSeen = 0;  // AgentClient::memoryFailures() as last handed to the observer
 uint32_t uplinkCallsSeen = 0;           // KeepAlive's call count as last handed to the observer's gate (task p1.8-31)
@@ -518,6 +531,13 @@ void printStatus(Stream& out) {
 
   observer.describe(line, sizeof line);
   out.printf("observer  %s\r\n", line);
+
+  // What meshmaster.dk may set, and what it last set (task p1.25-78): the revision, how many keys
+  // are reported, and a secret by its name alone.
+  {
+    mm::StreamOut text(out);
+    reported.report(text);
+  }
 
   const mm::AgentClient::Outcome& o = server.last();
   out.printf("heap      free %lu, min ever %lu, largest block %lu", static_cast<unsigned long>(ESP.getFreeHeap()),
@@ -1035,6 +1055,28 @@ void doReboot() {
   board.reboot();
 }
 
+// The settings store behind the provider's one seam (src/settings/Reported.h): NVS here, a map in
+// the native tests. `forget` is the ask's *unset it*, which the console has no line for.
+class StoredValues final : public mm::settings::ValueStore {
+ public:
+  size_t get(const mm::KeyDef& key, char* out, size_t cap) override { return settings.get(key, out, cap); }
+  bool isSet(const mm::KeyDef& key) override { return settings.isSet(key); }
+  bool put(const mm::KeyDef& key, const char* value) override { return settings.put(key, value); }
+  bool forget(const mm::KeyDef& key) override { return settings.forget(key); }
+};
+
+StoredValues storedValues;
+
+// What a key runs on while it is unset and the table cannot say it (task p1.25-78, deliverable 2):
+// `mqtt.origin`, whose fallback is "MeshMaster-" and the first four characters of this board's own
+// key, which the key table cannot hold because it depends on the identity. Every other key's
+// fallback is the table's.
+void runningFallbackFor(const mm::KeyDef& key, char* out, size_t cap) {
+  if (cap == 0) return;
+  out[0] = '\0';
+  if (std::strcmp(key.name, "mqtt.origin") == 0) std::snprintf(out, cap, "%s", observer.defaultOrigin());
+}
+
 void onSettingChanged(const mm::KeyDef& key) {
   if (std::strncmp(key.name, "wifi.", 5) == 0) {
     wifi.reconfigure();
@@ -1059,9 +1101,14 @@ void onSettingChanged(const mm::KeyDef& key) {
     // sends its own advert to every connected broker at once.
     observer.reconfigure();
   }
+  // And the revision meshmaster.dk compares its report against (task p1.25-78): it is the report's
+  // own hash, so this recomputes it and it moves only if what would be reported moved - whether
+  // this `set` was typed at the window or applied from an ask, which is the same code either way.
+  reported.changedHere();
 }
 
 void onErased() {
+  reported.changedHere();  // every key is back to its fallback, so the report - and its revision - moved
   applyLogSettings();
   applyDisplaySettings();
   applyAgcSettings();
@@ -1261,6 +1308,19 @@ void setup() {
   // loop carries the three and decides none of them, and a build with no release key writes no
   // member at all (agent/AgentLoop.h, IUpdateProvider).
   agent.setUpdateProvider(&asked);
+  // And this board's settings in the heartbeat, the ask in its reply, and the report and the
+  // result posted (task p1.25-78): the loop carries the four and decides none of them. **After**
+  // the observer, because `mqtt.origin`'s fallback is made from this board's own key and the
+  // observer is what holds it.
+  {
+    mm::settings::Reported::Seams settingsSeams;
+    settingsSeams.store = &storedValues;
+    settingsSeams.epoch = &clockForLog;
+    settingsSeams.applied = &onSettingChanged;
+    settingsSeams.runningFallback = &runningFallbackFor;
+    reported.begin(settingsSeams);
+    agent.setSettingsProvider(&reported, &settingsAskKeys, settingsBody, sizeof settingsBody);
+  }
   if (!server.configured()) LOG_I("server: not configured; set meshmaster.token (meshmaster.url is https://meshmaster.dk unless set)");
   if (display_ok) {
     applyDisplaySettings();  // `display.timeout`, before the first frame starts its clock
@@ -1352,6 +1412,12 @@ void loop() {
   // before it begins, and a restart where the step needs one. **From here and not from the pump
   // inside a job**, so that a job that was running when the ask came is finished first.
   asked.step();
+
+  // And the settings meshmaster.dk asked for, applied here and nowhere else (task p1.25-78): a
+  // reply hands the ask over from inside the heartbeat, which on this board can be inside a job,
+  // and storing a setting writes NVS and then reprograms the radio, the WiFi or the brokers. So an
+  // ask waits for this line, as an update's ask waits for the one above.
+  reported.step();
 
   // One piece of a fetch a pass, and only when one is running: at most one request, so the mesh,
   // the console, the observer and the watchdog above all had their turn before it and have it
