@@ -24,9 +24,6 @@
 #ifndef FIXTURES_DIR
 #error "FIXTURES_DIR must be defined; platformio.ini's [env:native] does it"
 #endif
-#ifndef AHEAD_FIXTURES_DIR
-#error "AHEAD_FIXTURES_DIR must be defined; platformio.ini's [env:native] does it"
-#endif
 
 namespace {
 
@@ -43,10 +40,6 @@ std::string read(const fs::path& path) {
 }
 
 std::string fixture(const std::string& name) { return read(fs::path(FIXTURES_DIR) / (name + ".json")); }
-
-// An envelope meshmaster.dk has not landed yet, written here from the line of the task that needs
-// it (tests/fixtures/contracts-ahead/README.md). Read exactly as a copied fixture is.
-std::string ahead(const std::string& name) { return read(fs::path(AHEAD_FIXTURES_DIR) / (name + ".json")); }
 
 // The second job of the pair: telemetry for the same repeater, grouped with the first, at class
 // `acl` - which is the material these four types ever carry, the granted level and no secret.
@@ -103,7 +96,7 @@ TEST(Claim, AWakesLaterClaimStatesWhatIsLeftAndIsTheWaitingFixture) {
   char out[64];
   const std::size_t len = mm::writeClaimRequest(mm::kClaimMax, out, sizeof out, /*transactionsLeft=*/17);
   ASSERT_GT(len, 0u);
-  EXPECT_EQ(std::string(out, len), ahead("ClaimRequestLeft"));
+  EXPECT_EQ(std::string(out, len), fixture("ClaimRequestLeft"));
   EXPECT_EQ(std::string(out, len), "{\"max\":2,\"transactionsLeft\":17}");
 }
 
@@ -124,7 +117,7 @@ TEST(Claim, AClaimSaysWhatThisExitNodeHoldsAndIsTheWaitingFixture) {
   const long long held[] = {12345};
   const std::size_t len = mm::writeClaimRequest(mm::kClaimMax, out, sizeof out, /*transactionsLeft=*/-1, held, 1);
   ASSERT_GT(len, 0u);
-  EXPECT_EQ(std::string(out, len), ahead("ClaimRequestHolding"));
+  EXPECT_EQ(std::string(out, len), fixture("ClaimRequestHolding"));
   EXPECT_EQ(std::string(out, len), "{\"max\":2,\"holding\":[12345]}");
 }
 
@@ -137,7 +130,7 @@ TEST(Claim, NothingHeldIsAnEmptyListAndNotALeftOutMember) {
   const std::size_t len = mm::writeClaimRequest(mm::kClaimMax, out, sizeof out, /*transactionsLeft=*/-1,
                                                 /*holding=*/nullptr, /*holdingCount=*/0);
   ASSERT_GT(len, 0u);
-  EXPECT_EQ(std::string(out, len), ahead("ClaimRequestHoldingNothing"));
+  EXPECT_EQ(std::string(out, len), fixture("ClaimRequestHoldingNothing"));
   EXPECT_EQ(std::string(out, len), "{\"max\":2,\"holding\":[]}");
 
   // A count below 0 is the member left out, which is `ClaimRequest.json` to the byte: the one
