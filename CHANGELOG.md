@@ -33,12 +33,8 @@ disagree.
 
 ## v0.7.9
 
-Nothing yet.
-
-## v0.7.8
-
 Piles 1.24 and 1.25 (`tasks/phase-1.24/`, `tasks/phase-1.25/`), in progress.
-**`agent-core` 0.7.8** in the three manifests; MeshCore is still
+**`agent-core` 0.7.9** in the three manifests; MeshCore is still
 **`companion-v1.18.0`, `81dbae59`** and `kMeshReplyDataCap` 184 and
 `kMeshPathCap` 64 are unmoved. **No method of any interface moved**, and the
 contract fixtures' manifest commit did: `28daabd` → **`d1fe99b`**, 14 files added
@@ -70,7 +66,7 @@ it nothing at all. The four questions:
   (`ClaimRequestLeft.json`, `JobResultReplyWaiting.json`,
   `ClaimRequestHolding.json`, `ClaimRequestHoldingNothing.json`); and
   `NoiseScopeSessionResultRefused.json`, a shape this library does not write.
-- **The version, and the MeshCore pin:** `agent-core` **0.7.8**, read against
+- **The version, and the MeshCore pin:** `agent-core` **0.7.9**, read against
   MeshCore **`companion-v1.18.0`** (`81dbae59`).
 
 **What the new interface is for, in one paragraph** — the whole of it is
@@ -93,6 +89,10 @@ buffer for the two bodies, sized from `mm::kMaxSettingsReportLen` (16 384), whic
 is the longest report meshmaster.dk will store. One struct the library fills grew
 with it: `HeartbeatReply` is 48 bytes larger, 312 to 360 - the same on a 64-bit host and on
 an ESP32 build.
+
+## v0.7.8
+
+Nothing yet.
 
 ## v0.7.7
 

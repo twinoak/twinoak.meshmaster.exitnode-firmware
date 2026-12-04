@@ -9,8 +9,10 @@
     with a self-test, rather than in shell inside a workflow nobody can run twice:
 
       check       the rails, on every pull request: VERSION is the one place the version lives,
-                  the three manifests that carry the library's version agree with it, CHANGELOG.md's
-                  top section is headed with it, and every waiting release note parses.
+                  the version it names is NOT one already tagged - which would mean the pull request
+                  of the last release is still open - the three manifests that carry the library's
+                  version agree with it, CHANGELOG.md's top section is headed with it, and every
+                  waiting release note parses.
       plan        what the press is about to do, and the refusals that stop it before anything is
                   built: nothing to release, the version's tag already exists, a ref that is not
                   master. One sentence each.
@@ -223,6 +225,15 @@ function Get-NextPatch {
 
     $parts = $Version -split '\.'
     return "$($parts[0]).$($parts[1]).$([int]$parts[2] + 1)"
+}
+
+# Is this tag published? Asked of the tags git knows HERE, which is why the two workflows that ask
+# fetch them first: a checkout that fetched none knows none and would answer no to everything
+# (.github/workflows/ci.yml's native job, release.yml's plan job).
+function Test-TagExists {
+    param([string]$Root, [string]$Tag)
+
+    return (@(Invoke-Git $Root @('tag', '--list', $Tag)).Count -gt 0)
 }
 
 # The three manifests that carry the library's version, each with the one line that carries it.
@@ -452,9 +463,22 @@ function Write-Pair {
 # ---- check ---------------------------------------------------------------------------------------
 
 function Invoke-Check {
-    param([string]$Root, [switch]$Quiet)
+    param([string]$Root, [switch]$Quiet, [switch]$NoTagProbe)
 
     $version = Get-DeclaredVersion $Root
+
+    # VERSION names the release that comes NEXT, so a version whose tag is already published means
+    # the pull request that release opened has not landed yet - and every task that merges
+    # meanwhile files its notes under a version that is already out, which is what happened to
+    # piles 1.24 and 1.25 after v0.7.8 (task p1.26-79). It is the FIRST thing checked, because
+    # nothing else here can see it: the three manifests and the changelog all agree with a VERSION
+    # that is simply the wrong number, so every rail below is green.
+    if (-not $NoTagProbe -and (Test-TagExists -Root $Root -Tag "v$version")) {
+        throw ("VERSION says $version and v$version is already tagged, so the pull request the release of v$version " +
+            "opened - VERSION and the three manifests to $(Get-NextPatch $version), CHANGELOG.md's next section - " +
+            'has to be merged before this one (docs/release.md, section 6).')
+    }
+
     $wrong = @()
 
     foreach ($carrier in Get-VersionCarriers $Root) {
@@ -529,13 +553,15 @@ function Invoke-Plan {
         $refusals += 'There is nothing to release: no task has left a line in release-notes/unreleased/ since the last release.'
     }
 
-    if (@(Invoke-Git $Root @('tag', '--list', $tag)).Count -gt 0) {
+    if (Test-TagExists -Root $Root -Tag $tag) {
         $refusals += "The tag $tag already exists, so the version was not moved on after the last release: merge the open release pull request, or move VERSION and the three manifests to $(Get-NextPatch $version) by hand, and press again."
     }
 
     # The rails of `check` are a refusal too: a release must not publish a version the manifests
-    # inside the image disagree with.
-    try { Invoke-Check -Root $Root -Quiet | Out-Null }
+    # inside the image disagree with. Without the tag probe: the refusal above is that same fact in
+    # a press's own words - *move VERSION on, or merge the pull request* - and a press reads one
+    # sentence about it and not two.
+    try { Invoke-Check -Root $Root -Quiet -NoTagProbe | Out-Null }
     catch {
         $first = @($_.Exception.Message -split "`n")[0]
         $refusals += $first
@@ -890,6 +916,18 @@ function Invoke-SelfTest {
         return [pscustomobject]@{ code = $LASTEXITCODE; text = (@($output | ForEach-Object { "$_" }) -join "`n") }
     }
 
+    # PowerShell wraps a long error at the console's width and breaks a word in half to do it, so
+    # an assertion about a refusal's sentence must not depend on where the break landed. Three
+    # things go from both sides before they are compared: the ANSI colour sequences pwsh's concise
+    # view paints the whole block with, every space, and the two characters that view draws the
+    # wrap with - it prefixes each wrapped line of a message with `      | ` and underlines the
+    # line that threw with `~`. What is left is the sentence, however the console cut it.
+    function Flat {
+        param([string]$Text)
+
+        return (($Text -replace '\u001b\[[0-9;]*[A-Za-z]', '') -replace '[\s|~]', '')
+    }
+
     function Seed {
         param([string]$Root, [string]$Version = '1.2.3')
 
@@ -1009,6 +1047,49 @@ function Invoke-SelfTest {
         if ($r.text -notmatch 'move VERSION and the three manifests to 1\.2\.4') { throw "did not say how to finish it: $($r.text)" }
     }
 
+    # 6b. The same fact one step earlier, on a pull request's own tree, which is where it is cheap:
+    # VERSION naming a version that is already tagged means the pull request the last release
+    # opened has not landed, and a task that merges meanwhile files its notes under a version that
+    # is already out (task p1.26-79). Four states of a tree, in the order it reaches them, and
+    # then the rehearsal, which refuses nothing and must still run.
+    $f2 = New-Scratch 'version-already-tagged'
+    Confirm 'check passes where there is no tag at all' {
+        $r = Run -Root $f2 -Arguments @('-Action', 'check')
+        if ($r.code -ne 0) { throw "exit $($r.code): $($r.text)" }
+    }
+
+    & git -C $f2 tag v1.2.2 | Out-Null
+    Confirm 'and where the version it names is not among the tags' {
+        $r = Run -Root $f2 -Arguments @('-Action', 'check')
+        if ($r.code -ne 0) { throw "exit $($r.code): $($r.text)" }
+        if ($r.text -notmatch 'VERSION 1\.2\.3') { throw "did not name the version: $($r.text)" }
+    }
+
+    & git -C $f2 tag v1.2.3 | Out-Null
+    Confirm 'and refuses it once that version is tagged, naming what has to be merged first' {
+        $r = Run -Root $f2 -Arguments @('-Action', 'check')
+        if ($r.code -eq 0) { throw 'it passed' }
+        if ((Flat $r.text) -notmatch 'v1\.2\.3isalreadytagged') { throw "did not say why: $($r.text)" }
+        if ((Flat $r.text) -notmatch 'hastobemergedbeforethisone') { throw "did not say what to do: $($r.text)" }
+        if ((Flat $r.text) -notmatch 'threemanifeststo1\.2\.4') { throw "did not name the next version: $($r.text)" }
+    }
+
+    Confirm 'and the release''s own pull request passes, because its version is the next one' {
+        Write-Text (Join-Path $f2 'VERSION') "1.2.4`n"
+        foreach ($carrier in Get-VersionCarriers $f2) { Set-CarriedVersion -Root $f2 -Carrier $carrier -Version '1.2.4' }
+        Open-ChangelogSection -Root $f2 -Version '1.2.4'
+        $r = Run -Root $f2 -Arguments @('-Action', 'check')
+        if ($r.code -ne 0) { throw "exit $($r.code): $($r.text)" }
+        if ($r.text -notmatch 'VERSION 1\.2\.4') { throw "did not name the new version: $($r.text)" }
+    }
+
+    Confirm 'and a dry run rehearses on a tree whose version is tagged, refusing nothing' {
+        $r = Run -Root $f -Arguments @('-Action', 'plan', '-DryRun')
+        if ($r.code -ne 0) { throw "exit $($r.code): $($r.text)" }
+        if ($r.text -notmatch 'release=false') { throw "it was not a rehearsal: $($r.text)" }
+        if ($r.text -notmatch 'The tag v1\.2\.3 already exists') { throw "it did not rehearse the refusal: $($r.text)" }
+    }
+
     # 7. A ref that is not master.
     $g = New-Scratch 'another-ref'
     Land -Root $g -Name '52.md' -Text 'The button publishes.' -When '2026-11-13T09:00:00Z'
@@ -1049,18 +1130,6 @@ function Invoke-SelfTest {
     # anything is uploaded (task p1.22-73). Through the door, with a real file, because what the
     # workflow runs is the action and what a person reading a stopped release has is the sentence.
     $whatsnew = Join-Path $scratch 'WHATSNEW.md'
-
-    # PowerShell wraps a long error at the console's width and breaks a word in half to do it, so
-    # an assertion about a refusal's sentence must not depend on where the break landed. Three
-    # things go from both sides before they are compared: the ANSI colour sequences pwsh's concise
-    # view paints the whole block with, every space, and the two characters that view draws the
-    # wrap with - it prefixes each wrapped line of a message with `      | ` and underlines the
-    # line that threw with `~`. What is left is the sentence, however the console cut it.
-    function Flat {
-        param([string]$Text)
-
-        return (($Text -replace '\u001b\[[0-9;]*[A-Za-z]', '') -replace '[\s|~]', '')
-    }
 
     function Shaped {
         param([string]$Raw, [bool]$WithMark = $false)

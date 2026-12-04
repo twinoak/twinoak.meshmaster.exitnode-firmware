@@ -38,6 +38,10 @@ Three manifests carry a copy of that number, because a consumer of
 — a step of CI's native job — holds all three plus `CHANGELOG.md`'s top heading.
 The release workflow reads the version from `VERSION` and from nowhere else.
 
+**And a number that has already been released is a red build as well**, because
+this one names the release that comes *next*: a `VERSION` whose tag exists means
+the pull request the last release opened is still open, and that is §6 below.
+
 **A bigger step than a patch** — `0.8.0`, `1.0.0` — is one line edited
 beforehand, in a pull request of its own, moving all four together. After a
 release the workflow moves them to the next **patch** by itself.
@@ -101,7 +105,8 @@ Before anything is built, the run refuses in one sentence when:
   to say is not made;
 - **the tag of the version already exists.** That means the version was not moved
   on after the last release — the pull request below is still open — and the
-  sentence says how to finish it;
+  sentence says how to finish it. Since task p1.26-79 `check` refuses the same
+  tree on every pull request, which is where it is cheap (§6);
 - **a release is asked for from a ref that is not `master`.**
 
 A dry run refuses none of them and prints what a real release *would* have
@@ -277,6 +282,40 @@ says first, is decided in one place with a test: `tools/release.ps1 -Action
 outcome` (pushed or not, opened or not, merged or not, in; the exit code and the
 summary's first line, out).
 
+### And you merge it before the next task merges
+
+**That pull request goes in before anything else does.** Until it lands, `VERSION`
+names a release that has already been made, and §1's rule — *the version names
+the release that comes next* — is simply untrue of the repository. Every task
+that merges meanwhile reads that number and files its work under it.
+
+That is what happened after **v0.7.8**: its pull request stayed open for nine
+days while four tasks merged, so `CHANGELOG.md` came to hold two piles' worth of
+answers under `## v0.7.8` — a section that, *at the tag*, says *Nothing yet.* —
+and `docs/library.md` dated a new interface to a release it was not in. Nothing
+was wrong with the firmware and nothing had to be released again; the notes were
+moved to the section they belonged in by hand (task p1.26-79). What it cost was
+the one thing §7 is for: the Walter's upstream watch, quoting the top section at
+the next tag, would have quoted *Nothing yet.*
+
+**CI says so now.** `tools/release.ps1 -Action check` refuses, on every pull
+request, a tree whose `VERSION` is a version that is **already tagged**, in one
+sentence that names the pull request to merge first and the number to move to:
+
+```
+VERSION says 0.7.8 and v0.7.8 is already tagged, so the pull request the release
+of v0.7.8 opened - VERSION and the three manifests to 0.7.9, CHANGELOG.md's next
+section - has to be merged before this one (docs/release.md, section 6).
+```
+
+The release's **own** pull request passes it, because its `VERSION` is the next
+one; so does a tree with no tags at all, and so does a dry run, which refuses
+nothing and prints what a real release would have. The question is asked of the
+tags **git knows in the checkout**, and a checkout fetches none — so CI's native
+job fetches them in a step of its own before the rail runs, as `release.yml`'s
+plan job already did for the refusal above. Without that step the rail would
+answer *no* to everything and pass the very tree it is there to catch.
+
 ## 7. The changelog at the tag
 
 `CHANGELOG.md`'s top section is headed with the version `VERSION` names, so that
@@ -308,7 +347,9 @@ shell inside the workflow, so that it can be run twice and tested:
 ```
 
 `-SelfTest` builds throwaway repositories in the temporary directory and walks
-every case: the rails, the format of a line, each of the three refusals, a dry
+every case: the rails, the format of a line, a `VERSION` that is already tagged
+and the three trees that are not it — no tag at all, a tag that is another
+version's, the release's own pull request — each of the three refusals, a dry
 run that refuses nothing, two lines compiling in merge order, the shape of
 `WHATSNEW.md` — a line that is not a bullet, a file past the bound, markup
 beyond bold and code, a file that is not LF — the move after a release, the

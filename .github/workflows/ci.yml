@@ -46,13 +46,18 @@
 #                       request would otherwise run a stranger's code on the Unraid host (task
 #                       p1.8-29). It is the native job's first real step
 #   the release         tools/release.ps1 - its `check`, which is the rail of the version living in
-#                       ONE place (`VERSION`, naming the release that comes next): the three
-#                       manifests that carry the library's version and CHANGELOG.md's top heading
-#                       must agree with it, and every line waiting in release-notes/unreleased/
-#                       must parse. Then its `-SelfTest`, which builds a scratch repository and
-#                       runs the refusals, the compiling of the lines, the move after a release and
-#                       the commit the release's *ci is green* gate reads (task p1.11-52,
-#                       docs/release.md). Seconds, and no PlatformIO, so it is early
+#                       ONE place (`VERSION`, naming the release that comes next): the version it
+#                       names is not one already tagged - which would mean the pull request of the
+#                       last release is still open and this one is filing its notes under a version
+#                       that is out (task p1.26-79) - the three manifests that carry the library's
+#                       version and CHANGELOG.md's top heading must agree with it, and every line
+#                       waiting in release-notes/unreleased/ must parse. The tags are fetched in
+#                       a step of its own first, because a checkout fetches none and the rail
+#                       above would then answer no to everything. Then its `-SelfTest`, which
+#                       builds a scratch repository and runs the refusals, the compiling of the
+#                       lines, the move after a release and the commit the release's *ci is
+#                       green* gate reads (task p1.11-52, docs/release.md). Seconds, and no
+#                       PlatformIO, so it is early
 #
 # WHERE THIS RUNS. On GitHub's runners (`ubuntu-latest`), like every job of every workflow here,
 # for two reasons that both come of the same fact: **this repository is public**. Actions on
@@ -257,6 +262,16 @@ jobs:
         run: |
           set -euo pipefail
           python tools/check-frames.py --self-test
+
+      # The tags, which `check` below decides one of its rails from: is the version VERSION names
+      # one that is already published? A checkout fetches no tag at all, so without this the answer
+      # is always no and a tree whose version is already out passes the rail that exists to catch
+      # it (task p1.26-79). --depth=1 keeps the clone shallow: what is wanted is the names.
+      # release.yml's plan job fetches them the same way, for the same question.
+      - name: The tags the release's rails decide from
+        run: |
+          set -euo pipefail
+          git fetch --quiet --depth=1 --tags --force origin
 
       # The release's rails and the release script's own tests, before anything is installed: the
       # version is in one place and the four files that carry it agree, the changelog's top section
