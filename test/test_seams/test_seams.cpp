@@ -170,8 +170,15 @@ TEST(Seams, ThePortableFilesIncludeNothingOfTheBoard) {
 TEST(Seams, TheRunnerAndTheLoopReadNoSettingAndHoldNoStaticScratch) {
   const fs::path root(PROJECT_DIR);
   const std::string loop = readFile(root / "lib/agent-core/src/AgentLoop.cpp");
-  EXPECT_EQ(loop.find("findKey("), std::string::npos) << "the heartbeat's radio block comes in as HeartbeatIdentity";
-  EXPECT_EQ(loop.find("settings_"), std::string::npos);
+  // It reads no setting of its own: the heartbeat's radio block comes in as `HeartbeatIdentity`
+  // and everything else a consumer can be asked about comes in through a provider. Since task
+  // p1.25-77 the loop **does** hold a `HeartbeatSettings settings_` - the heartbeat's own member,
+  // which a consumer's `ISettingsProvider` fills and which this library cannot read a value out of
+  // - so what is asked for here is the thing that was meant rather than that name: no store of
+  // values anywhere in the loop, and no reader of one.
+  for (const char* reader : {"findKey(", "Keys.h", "Preferences", "nvs_", "getSetting"}) {
+    EXPECT_EQ(loop.find(reader), std::string::npos) << reader << " is in the loop: it reads a setting now";
+  }
   EXPECT_NE(loop.find("identity_->radio"), std::string::npos);
 
   const std::string header = readFile(root / "lib/agent-core/include/agent/JobRunner.h");

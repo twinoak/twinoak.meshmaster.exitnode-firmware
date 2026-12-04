@@ -155,6 +155,297 @@ TEST(UpdateAskReply, AnUnknownMemberInsideTheAskIsSkipped) {
   EXPECT_EQ(17, r.update.id);
 }
 
+// ---- the settings in the reply (task p1.25-77; meshmaster.dk's task p4.52-271) ---------------
+
+namespace {
+
+// A fixture's bytes less the one trailing newline the copied tree gives every file: what nests
+// inside another envelope is the line and not the newline.
+std::string withoutTheNewline(std::string text) {
+  while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+  return text;
+}
+
+// A reply built around a member's own fixture bytes, so that what the parser is held to is the
+// file and not a transcription of it: the four envelopes of the copied tree nest, and this is how
+// the three inner ones are read here.
+std::string replyAround(const std::string& settingsMember) {
+  return std::string(
+             R"({"serverTime":"2026-09-23T14:00:01Z","budget":{"maxTransactionsPerMinute":2,)"
+             R"("minGapSeconds":20},"pollIntervalS":30,"jobsWaiting":true,"settings":)") +
+         settingsMember + "}";
+}
+
+}  // namespace
+
+TEST(SettingsReplyMember, TheDotNetFixtureReadsIntoTheStructFieldForField) {
+  const std::string json = readFixture("HeartbeatReplySettings.json");
+  ASSERT_FALSE(json.empty())
+      << "tests/fixtures/contracts/HeartbeatReplySettings.json is missing - run tools/sync-fixtures.ps1";
+
+  mm::SettingsAskKeys store;
+  mm::HeartbeatReply r;
+  r.settingsStore = &store;
+  char err[128] = {0};
+  ASSERT_TRUE(mm::parseHeartbeatReply(json.data(), json.size(), r, err, sizeof err)) << err;
+  EXPECT_STREQ("2026-09-23T14:00:01Z", r.serverTime);
+  EXPECT_EQ(30, r.pollIntervalS);
+  EXPECT_TRUE(r.jobsWaiting) << "a settings ask changes neither pollIntervalS nor jobsWaiting";
+  ASSERT_TRUE(r.hasSettings);
+  EXPECT_FALSE(r.settingsRefused);
+  EXPECT_TRUE(r.settings.report);
+  ASSERT_TRUE(r.settings.hasAsk);
+  EXPECT_EQ(12, r.settings.ask.id);
+  EXPECT_FALSE(r.settings.ask.truncated);
+  ASSERT_EQ(3, r.settings.ask.count);
+  ASSERT_EQ(&store, r.settings.ask.keys);
+  EXPECT_STREQ("display.timeout", r.settings.ask.keys->key(0));
+  EXPECT_STREQ("600", r.settings.ask.keys->value(0));
+  EXPECT_STREQ("mqtt1.password", r.settings.ask.keys->key(1));
+  EXPECT_STREQ("mqtt-pw-sample", r.settings.ask.keys->value(1));
+  // The third key carries no value, which is **unset it**: a null member is left out by this
+  // serializer, so absent is how a null reaches this end.
+  EXPECT_STREQ("log.frames", r.settings.ask.keys->key(2));
+  EXPECT_EQ(nullptr, r.settings.ask.keys->value(2));
+  EXPECT_EQ(nullptr, r.settings.ask.keys->key(3)) << "past the end";
+
+  // And the three inner envelopes are files of their own, which this reply holds verbatim. Each
+  // is the whole of its file less the trailing newline every fixture of the copied tree has.
+  const std::string member = withoutTheNewline(readFixture("SettingsReply.json"));
+  const std::string ask = withoutTheNewline(readFixture("SettingsAsk.json"));
+  const std::string value = withoutTheNewline(readFixture("SettingValue.json"));
+  ASSERT_FALSE(member.empty());
+  ASSERT_FALSE(ask.empty());
+  ASSERT_FALSE(value.empty());
+  EXPECT_NE(std::string::npos, json.find(member)) << "the reply does not hold SettingsReply.json";
+  EXPECT_NE(std::string::npos, member.find(ask)) << "the member does not hold SettingsAsk.json";
+  EXPECT_NE(std::string::npos, ask.find(value)) << "the ask does not hold SettingValue.json";
+}
+
+// Each of the three inner fixtures read on its own, through a reply built around its bytes: the
+// member, the ask inside it, and one key of that ask.
+TEST(SettingsReplyMember, EachInnerFixtureIsReadFromItsOwnBytes) {
+  const std::string member = withoutTheNewline(readFixture("SettingsReply.json"));
+  ASSERT_FALSE(member.empty());
+  {
+    const std::string json = replyAround(member);
+    mm::SettingsAskKeys store;
+    mm::HeartbeatReply r;
+    r.settingsStore = &store;
+    char err[128] = {0};
+    ASSERT_TRUE(mm::parseHeartbeatReply(json.data(), json.size(), r, err, sizeof err)) << err;
+    ASSERT_TRUE(r.hasSettings);
+    EXPECT_TRUE(r.settings.report);
+    ASSERT_TRUE(r.settings.hasAsk);
+    EXPECT_EQ(12, r.settings.ask.id);
+    EXPECT_EQ(3, r.settings.ask.count);
+  }
+  // SettingsAsk.json as the `ask` of a member of this test's own making, and SettingValue.json as
+  // the one key of a `set` array: the bytes of each file, read.
+  {
+    const std::string ask = withoutTheNewline(readFixture("SettingsAsk.json"));
+    const std::string value = withoutTheNewline(readFixture("SettingValue.json"));
+    ASSERT_FALSE(ask.empty());
+    ASSERT_FALSE(value.empty());
+    const std::string json = replyAround("{\"report\":false,\"ask\":" + ask + "}");
+    mm::SettingsAskKeys store;
+    mm::HeartbeatReply r;
+    r.settingsStore = &store;
+    char err[128] = {0};
+    ASSERT_TRUE(mm::parseHeartbeatReply(json.data(), json.size(), r, err, sizeof err)) << err;
+    ASSERT_TRUE(r.hasSettings);
+    EXPECT_FALSE(r.settings.report);
+    ASSERT_EQ(3, r.settings.ask.count);
+    EXPECT_STREQ("display.timeout", r.settings.ask.keys->key(0));
+
+    const std::string one = replyAround("{\"report\":false,\"ask\":{\"id\":12,\"set\":[" + value + "]}}");
+    mm::SettingsAskKeys oneStore;
+    mm::HeartbeatReply s;
+    s.settingsStore = &oneStore;
+    ASSERT_TRUE(mm::parseHeartbeatReply(one.data(), one.size(), s, err, sizeof err)) << err;
+    ASSERT_EQ(1, s.settings.ask.count);
+    EXPECT_STREQ("display.timeout", s.settings.ask.keys->key(0));
+    EXPECT_STREQ("600", s.settings.ask.keys->value(0));
+  }
+}
+
+// Every other reply, which is nearly all of them: no member, and nothing of this is read. It is
+// also **every** reply to a board that writes no `settings` of its own.
+TEST(SettingsReplyMember, AReplyWithNoSettingsHasNone) {
+  const std::string json = readFixture("HeartbeatReply.json");
+  ASSERT_FALSE(json.empty());
+  mm::SettingsAskKeys store;
+  mm::HeartbeatReply r;
+  r.settingsStore = &store;
+  char err[128] = {0};
+  ASSERT_TRUE(mm::parseHeartbeatReply(json.data(), json.size(), r, err, sizeof err)) << err;
+  EXPECT_FALSE(r.hasSettings);
+  EXPECT_FALSE(r.settingsRefused);
+  EXPECT_EQ(0, store.count);
+}
+
+// *Post me a report* on its own, with no ask: the common shape, and the one every first heartbeat
+// of a board that writes the member gets.
+TEST(SettingsReplyMember, AReportWantedWithNoAskIsTheMemberOnItsOwn) {
+  const std::string json = replyAround("{\"report\":true}");
+  mm::SettingsAskKeys store;
+  mm::HeartbeatReply r;
+  r.settingsStore = &store;
+  char err[128] = {0};
+  ASSERT_TRUE(mm::parseHeartbeatReply(json.data(), json.size(), r, err, sizeof err)) << err;
+  ASSERT_TRUE(r.hasSettings);
+  EXPECT_TRUE(r.settings.report);
+  EXPECT_FALSE(r.settings.hasAsk);
+  EXPECT_EQ(0, r.settings.ask.count);
+}
+
+// A `settings` object that is not of the shape is **dropped with the reply still taken**, for the
+// update's own reason: a reply refused whole would be a heartbeat that failed, a backoff, and in
+// the end an exit node the server reads as offline over a member it is free not to send at all.
+TEST(SettingsReplyMember, ASettingsThatIsNotOfTheShapeIsDroppedAndTheReplyIsStillTaken) {
+  const char* const kBad[] = {
+      "{}",                                                     // no `report` at all
+      "{\"report\":\"yes\"}",                                     // `report` is not a boolean
+      "{\"report\":true,\"ask\":{\"set\":[{\"key\":\"a\"}]}}",        // the ask has no id
+      "{\"report\":true,\"ask\":{\"id\":\"twelve\",\"set\":[]}}",     // an id that is not a number
+      "{\"report\":true,\"ask\":{\"id\":12}}",                      // no `set` at all
+      "{\"report\":true,\"ask\":{\"id\":12,\"set\":[{\"value\":\"6\"}]}}",  // a key with no name
+      "{\"report\":true,\"ask\":{\"id\":12,\"set\":[{\"key\":\"a\",\"value\":6}]}}",  // a value that is not text
+  };
+  for (const char* member : kBad) {
+    const std::string json = replyAround(member);
+    mm::SettingsAskKeys store;
+    mm::HeartbeatReply r;
+    r.settingsStore = &store;
+    char err[128] = {0};
+    ASSERT_TRUE(mm::parseHeartbeatReply(json.data(), json.size(), r, err, sizeof err)) << err << " for " << member;
+    EXPECT_FALSE(r.hasSettings) << member;
+    EXPECT_TRUE(r.settingsRefused) << member;
+    EXPECT_EQ(30, r.pollIntervalS) << "the rest of the reply is still taken";
+    EXPECT_EQ(0, store.count) << "nothing of a refused ask is left in the store: " << member;
+  }
+}
+
+// An ask with nowhere to put its keys is dropped the same way: a caller that gave the loop no
+// store takes no ask, and *post me a report* goes with it rather than arriving half read.
+TEST(SettingsReplyMember, AnAskWithNoStoreIsDroppedAndTheReplyIsStillTaken) {
+  const std::string json = readFixture("HeartbeatReplySettings.json");
+  ASSERT_FALSE(json.empty());
+  mm::HeartbeatReply r;  // no settingsStore
+  char err[128] = {0};
+  ASSERT_TRUE(mm::parseHeartbeatReply(json.data(), json.size(), r, err, sizeof err)) << err;
+  EXPECT_FALSE(r.hasSettings);
+  EXPECT_TRUE(r.settingsRefused);
+  EXPECT_EQ(30, r.pollIntervalS);
+
+  // And a member with no ask in it still arrives for such a caller: there is nothing to put
+  // anywhere.
+  const std::string report = replyAround("{\"report\":true}");
+  mm::HeartbeatReply s;
+  ASSERT_TRUE(mm::parseHeartbeatReply(report.data(), report.size(), s, err, sizeof err)) << err;
+  ASSERT_TRUE(s.hasSettings);
+  EXPECT_TRUE(s.settings.report);
+}
+
+// An ask larger than the store carries is handed over **truncated** and not shortened in silence:
+// *all of it or none* is the contract's rule, so such an ask is one a provider refuses whole, and
+// a reader that could not say so would have it applied in part.
+TEST(SettingsReplyMember, AnAskLargerThanTheStoreSaysSo) {
+  // More keys than the store holds.
+  std::string set = "[";
+  for (int i = 0; i < mm::kMaxSettingsKeys + 4; i++) {
+    if (i > 0) set += ",";
+    set += "{\"key\":\"k";
+    set += std::to_string(i);
+    set += "\"}";
+  }
+  set += "]";
+  {
+    const std::string json = replyAround("{\"report\":false,\"ask\":{\"id\":12,\"set\":" + set + "}}");
+    mm::SettingsAskKeys store;
+    mm::HeartbeatReply r;
+    r.settingsStore = &store;
+    char err[128] = {0};
+    ASSERT_TRUE(mm::parseHeartbeatReply(json.data(), json.size(), r, err, sizeof err)) << err;
+    ASSERT_TRUE(r.hasSettings);
+    ASSERT_TRUE(r.settings.hasAsk);
+    EXPECT_TRUE(r.settings.ask.truncated);
+    EXPECT_EQ(mm::kMaxSettingsKeys, r.settings.ask.count);
+  }
+  // And more text than it holds: 48 keys at the contract's longest value are over two kilobytes.
+  std::string wide = "[";
+  for (int i = 0; i < mm::kMaxSettingsKeys; i++) {
+    if (i > 0) wide += ",";
+    wide += "{\"key\":\"" + std::string(mm::kMaxSettingKeyLen, 'k') + "\",\"value\":\"" +
+            std::string(mm::kMaxSettingValueLen, 'v') + "\"}";
+  }
+  wide += "]";
+  const std::string json = replyAround("{\"report\":false,\"ask\":{\"id\":12,\"set\":" + wide + "}}");
+  mm::SettingsAskKeys store;
+  mm::HeartbeatReply r;
+  r.settingsStore = &store;
+  char err[128] = {0};
+  ASSERT_TRUE(mm::parseHeartbeatReply(json.data(), json.size(), r, err, sizeof err)) << err;
+  ASSERT_TRUE(r.settings.hasAsk);
+  EXPECT_TRUE(r.settings.ask.truncated);
+  EXPECT_LT(r.settings.ask.count, mm::kMaxSettingsKeys);
+  EXPECT_GT(r.settings.ask.count, 0);
+}
+
+// A name or a value longer than the server's own bound is **cut** rather than refused, as a
+// config label is: the server never sends one, and a board that refused the reply over it would
+// take itself off the air.
+TEST(SettingsReplyMember, ANameOrValueOverTheServersBoundIsCut) {
+  const std::string key(mm::kMaxSettingKeyLen + 20, 'k');
+  const std::string value(mm::kMaxSettingValueLen + 20, 'v');
+  const std::string json =
+      replyAround("{\"report\":false,\"ask\":{\"id\":12,\"set\":[{\"key\":\"" + key + "\",\"value\":\"" + value + "\"}]}}");
+  mm::SettingsAskKeys store;
+  mm::HeartbeatReply r;
+  r.settingsStore = &store;
+  char err[128] = {0};
+  ASSERT_TRUE(mm::parseHeartbeatReply(json.data(), json.size(), r, err, sizeof err)) << err;
+  ASSERT_EQ(1, r.settings.ask.count);
+  EXPECT_EQ(mm::kMaxSettingKeyLen, std::strlen(r.settings.ask.keys->key(0)));
+  EXPECT_EQ(mm::kMaxSettingValueLen, std::strlen(r.settings.ask.keys->value(0)));
+}
+
+// A member a newer server adds inside the ask is skipped, as every unknown member is.
+TEST(SettingsReplyMember, AnUnknownMemberInsideTheAskIsSkipped) {
+  const std::string json =
+      replyAround(R"({"report":true,"ask":{"id":12,"set":[{"key":"a","value":"1","note":"later"}],"by":"someone"}})");
+  mm::SettingsAskKeys store;
+  mm::HeartbeatReply r;
+  r.settingsStore = &store;
+  char err[128] = {0};
+  ASSERT_TRUE(mm::parseHeartbeatReply(json.data(), json.size(), r, err, sizeof err)) << err;
+  ASSERT_TRUE(r.hasSettings);
+  ASSERT_EQ(1, r.settings.ask.count);
+  EXPECT_STREQ("a", r.settings.ask.keys->key(0));
+}
+
+// `wipe()` is what takes a secret's value out of the store, and it is a write and not a count
+// set to zero: the loop calls it the moment the provider has been handed the ask.
+TEST(SettingsReplyMember, WipeLeavesNoValueInTheStore) {
+  const char* const kMarked = "s3cr3t-marker-value";
+  const std::string json =
+      replyAround(std::string(R"({"report":false,"ask":{"id":12,"set":[{"key":"mqtt1.password","value":")") +
+                  kMarked + R"("}]}})");
+  mm::SettingsAskKeys store;
+  mm::HeartbeatReply r;
+  r.settingsStore = &store;
+  char err[128] = {0};
+  ASSERT_TRUE(mm::parseHeartbeatReply(json.data(), json.size(), r, err, sizeof err)) << err;
+  ASSERT_EQ(1, r.settings.ask.count);
+  EXPECT_STREQ(kMarked, r.settings.ask.keys->value(0));
+
+  store.wipe();
+  EXPECT_EQ(0, store.count);
+  EXPECT_EQ(nullptr, store.key(0));
+  EXPECT_EQ(std::string::npos, std::string(store.text, sizeof store.text).find(kMarked))
+      << "the value is still in the store's text after a wipe";
+}
+
 TEST(AgentConfig, TheConfigAnswerOfApiSection3ReadsIntoTheStruct) {
   // AgentConfig(long AgentId, string Label, string Transport, AgentBudget Budget, int PollIntervalS,
   // DateTime ServerTime), serialised camelCase like every envelope.

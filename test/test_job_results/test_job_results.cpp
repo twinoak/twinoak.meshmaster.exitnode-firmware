@@ -32,9 +32,6 @@
 #ifndef COMPANION_DIR
 #error "COMPANION_DIR must be defined; platformio.ini's [env:native] does it"
 #endif
-#ifndef AHEAD_FIXTURES_DIR
-#error "AHEAD_FIXTURES_DIR must be defined; platformio.ini's [env:native] does it"
-#endif
 
 namespace {
 
@@ -50,17 +47,6 @@ std::string fixture(const std::string& name) {
   return text;
 }
 
-// An envelope meshmaster.dk has not put on its master yet, written here from the line of the task
-// that needs it (tests/fixtures/contracts-ahead/README.md). Read exactly as a copied fixture is.
-std::string ahead(const std::string& name) {
-  std::ifstream in(fs::path(AHEAD_FIXTURES_DIR) / (name + ".json"), std::ios::binary);
-  EXPECT_TRUE(in.good()) << "no such waiting fixture: " << name;
-  std::ostringstream all;
-  all << in.rdbuf();
-  std::string text = all.str();
-  while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
-  return text;
-}
 
 int hexDigit(char c) {
   if (c >= '0' && c <= '9') return c - '0';
@@ -867,7 +853,7 @@ TEST(LoginSilentResult, ItIsTheOneReasonAndTheTierTheProbeWasAnsweredAt) {
 // firmware reads, and a wake claims again on it.
 
 TEST(JobResultReply, TheWaitingFixtureSaysMoreWaits) {
-  const std::string reply = ahead("JobResultReplyWaiting");
+  const std::string reply = fixture("JobResultReplyWaiting");
   EXPECT_EQ(reply, "{\"jobId\":12345,\"state\":\"succeeded\",\"duplicate\":true,\"late\":true,\"jobsWaiting\":true}")
       << "the waiting fixture is the line task p1.20-69 carries";
   EXPECT_TRUE(mm::resultReplySaysJobsWaiting(reply.c_str(), reply.size()));

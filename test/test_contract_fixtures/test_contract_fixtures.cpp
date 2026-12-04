@@ -8,8 +8,9 @@
 // From F-01 on, the tests that round-trip the agent's envelopes read the same files.
 //
 // The second half of this file is tests/fixtures/contracts-ahead/, the envelopes a task writes
-// here from its own line while meshmaster.dk has not landed them. Four wait there (tasks p1.20-69
-// and p1.20-70).
+// here from its own line while meshmaster.dk has not landed them. **None waits today**: the sync
+// of task p1.25-77 brought the last four across (tasks p1.20-69 and p1.20-70), the same bytes as
+// the lines that had waited, and every test reads them from the copied tree.
 
 #include <gtest/gtest.h>
 
@@ -156,6 +157,51 @@ TEST(ContractFixtures, NothingInTheDirectoryIsMissingFromTheManifest) {
   }
 }
 
+// The settings' five nested fixtures (task p1.25-77, meshmaster.dk's task p4.52-271): the rule
+// the copied tree's README states, over the deepest nesting it has - a key inside an ask inside a
+// member inside a reply. Held against the copied tree, which is the contract.
+TEST(ContractFixtures, TheSettingsNestedOnesAreHeldVerbatimByTheirEnvelope) {
+  const std::string member = read_file(fixtures_dir() / "HeartbeatSettings.json");
+  const std::string heartbeat = read_file(fixtures_dir() / "AgentHeartbeatSettings.json");
+  const std::string reply = read_file(fixtures_dir() / "HeartbeatReplySettings.json");
+  const std::string replyMember = read_file(fixtures_dir() / "SettingsReply.json");
+  const std::string ask = read_file(fixtures_dir() / "SettingsAsk.json");
+  const std::string value = read_file(fixtures_dir() / "SettingValue.json");
+  const std::string report = read_file(fixtures_dir() / "SettingsReport.json");
+  const std::string description = read_file(fixtures_dir() / "SettingDescription.json");
+  const std::string result = read_file(fixtures_dir() / "SettingsResult.json");
+  for (const std::string* one : {&member, &heartbeat, &reply, &replyMember, &ask, &value, &report, &description,
+                                 &result}) {
+    ASSERT_FALSE(one->empty()) << "run tools/sync-fixtures.ps1";
+  }
+
+  // Each is the whole of its file less the trailing newline, inside the one that carries it.
+  const auto body = [](const std::string& text) { return text.substr(0, text.size() - 1); };
+  EXPECT_NE(std::string::npos, heartbeat.find(body(member)))
+      << "AgentHeartbeatSettings.json no longer holds HeartbeatSettings.json verbatim";
+  EXPECT_NE(std::string::npos, reply.find(body(replyMember)))
+      << "HeartbeatReplySettings.json no longer holds SettingsReply.json verbatim";
+  EXPECT_NE(std::string::npos, replyMember.find(body(ask)))
+      << "SettingsReply.json no longer holds SettingsAsk.json verbatim";
+  EXPECT_NE(std::string::npos, ask.find(body(value)))
+      << "SettingsAsk.json no longer holds SettingValue.json verbatim";
+  EXPECT_NE(std::string::npos, report.find(body(description)))
+      << "SettingsReport.json no longer holds SettingDescription.json verbatim";
+
+  // And the heartbeat is AgentHeartbeat.json with the member appended, which is what makes the
+  // two one sample rather than two agents.
+  const std::string whole = read_file(fixtures_dir() / "AgentHeartbeat.json");
+  ASSERT_FALSE(whole.empty());
+  std::string base = whole;
+  while (!base.empty() && (base.back() == '\n' || base.back() == '\r')) base.pop_back();
+  ASSERT_FALSE(base.empty());
+  EXPECT_EQ(base.substr(0, base.size() - 1), heartbeat.substr(0, base.size() - 1))
+      << "AgentHeartbeatSettings.json is no longer AgentHeartbeat.json plus the settings member";
+
+  // The result is nobody's member: it is a body of its own, on a route of its own.
+  EXPECT_EQ(std::string::npos, reply.find(body(result)));
+}
+
 // The two nested pairs of the update's fixtures (task p1.15-61, meshmaster.dk's task 244), now
 // that the sync of 19 November has brought them across: a member that is a file of its own
 // appears inside the envelope that carries it, byte for byte. It is the rule the fixtures'
@@ -198,43 +244,20 @@ TEST(ContractFixtures, TheNestedOnesAreHeldVerbatimByTheirEnvelope) {
 // two can be compared byte for byte and a wire the two ends do not agree on is found before any
 // release.
 //
-// **Two wait** (task p1.20-69). The six of tasks p1.15-56 and p1.15-61 came across in the sync of
-// 19 November, the same bytes as the lines that had waited, and every test reads them from the
-// copied tree; the two below are pile 1.20's, written from the four lines meshmaster.dk's task
-// p4.47-253 carries, and they are held here until its sync brings the real ones. A task that
-// writes a waiting fixture adds `{"Name.json", kName}` to `kWaiting`, with the line it carries
-// above it, and `NoneOfThemIsUnaccountedFor` fails until it does.
+// **None waits today.** The ten that waited came across in two syncs - the neighbours result and
+// the update's five on 19 November (tasks p1.15-56 and p1.15-61), and the four claims and answers
+// of tasks p1.20-69 and p1.20-70 in task p1.25-77's sync, each the same bytes as the line that had
+// waited - and every test reads them from the copied tree. The directory and these three cases
+// stay, because the two repositories' piles will run side by side again: a task that writes a
+// waiting fixture adds `{"Name.json", kName}` to `kWaiting`, with the line it carries above it,
+// and `NoneOfThemIsUnaccountedFor` fails until it does.
 
 struct Waiting {
   const char* name;
   const char* line;
 };
 
-// The claim of a wake that has already made one: `transactionsLeft` after `max`, what is left of
-// the `maxTransactionsThisWake` the heartbeat stated. The member is left out of the first claim
-// of a wake and of every claim a board that does not sleep makes, so `ClaimRequest.json` in the
-// copied tree is what it was, to the byte.
-const char* const kClaimRequestLeft = "{\"max\":2,\"transactionsLeft\":17}\n";
-// The answer to a result, with `jobsWaiting` last: whether a claim by this exit node now would be
-// handed a job. The server writes it to an exit node whose last heartbeat stated an interval of
-// its own and to no other, so `JobResultReply.json` in the copied tree is what it was too.
-const char* const kJobResultReplyWaiting =
-    "{\"jobId\":12345,\"state\":\"succeeded\",\"duplicate\":true,\"late\":true,\"jobsWaiting\":true}\n";
-// The claim of an exit node that keeps a result it has not had taken: `holding` last, the job ids
-// it is running or keeps a result for, oldest first. The server hands back a lease whose answer
-// was lost on it (meshmaster.dk's task p4.47-254).
-const char* const kClaimRequestHolding = "{\"max\":2,\"holding\":[12345]}\n";
-// And the same member **empty**, which is what this library writes in every claim it makes while
-// it holds nothing: `[]` says *nothing held*, where leaving the member out says *this agent does
-// not say* - and the server hands a lease back only on the first.
-const char* const kClaimRequestHoldingNothing = "{\"max\":2,\"holding\":[]}\n";
-
-const std::vector<Waiting> kWaiting = {
-    {"ClaimRequestLeft.json", kClaimRequestLeft},
-    {"JobResultReplyWaiting.json", kJobResultReplyWaiting},
-    {"ClaimRequestHolding.json", kClaimRequestHolding},
-    {"ClaimRequestHoldingNothing.json", kClaimRequestHoldingNothing},
-};
+const std::vector<Waiting> kWaiting = {};
 
 TEST(WaitingFixtures, TheyAreTheirTasksLineByteForByte) {
   ASSERT_TRUE(fs::is_directory(ahead_dir())) << ahead_dir();

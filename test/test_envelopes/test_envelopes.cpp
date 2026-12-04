@@ -917,6 +917,314 @@ TEST(AResultsVerdict, TheListIsActionForsDiscardListAndOneStatusLess) {
   EXPECT_EQ(discards, verdicts + 1) << "the same, and 403";
 }
 
+// ---- the settings (task p1.25-77; meshmaster.dk's task p4.52-271) -----------------------------
+
+namespace {
+
+// The keys of the report the fixture `SettingsReport.json` was written from: three, one per shape
+// the contract has - the first with **every** field of a `SettingDescription` in it (which no real
+// key carries), then a `secret` that says only whether it is set, then a `choice` with its words.
+class TheFixturesKeys : public mm::SettingsKeys {
+ public:
+  int count() const override { return 3; }
+
+  bool at(int i, mm::SettingDescription& out) const override {
+    switch (i) {
+      case 0:
+        out.key = "display.timeout";
+        out.kind = "integer";
+        out.value = "600";
+        out.hasSet = true;
+        out.set = true;
+        out.fallback = "0";
+        out.help = "seconds the OLED stays lit after a button press, 0..86400; 0 never turns it off";
+        out.hasMin = true;
+        out.min = 0;
+        out.hasMax = true;
+        out.max = 86400;
+        out.hasMinLength = true;
+        out.minLength = 1;
+        out.hasMaxLength = true;
+        out.maxLength = 5;
+        out.choices = kOnOff;
+        out.choiceCount = 2;
+        return true;
+      case 1:
+        out.key = "mqtt1.password";
+        out.kind = "secret";
+        out.hasSet = true;
+        out.set = true;
+        out.help = "custom: its password; never printed";
+        out.hasMinLength = true;
+        out.minLength = 1;
+        out.hasMaxLength = true;
+        out.maxLength = 63;
+        return true;
+      case 2:
+        out.key = "log.level";
+        out.kind = "choice";
+        out.value = "info";
+        out.fallback = "info";
+        out.help = "error | warn | info | debug";
+        out.choices = kLevels;
+        out.choiceCount = 4;
+        return true;
+      default:
+        return false;
+    }
+  }
+
+ private:
+  static const char* const kOnOff[2];
+  static const char* const kLevels[4];
+};
+
+const char* const TheFixturesKeys::kOnOff[2] = {"on", "off"};
+const char* const TheFixturesKeys::kLevels[4] = {"error", "warn", "info", "debug"};
+
+std::string reportJson(const mm::SettingsReport& report, size_t cap = 4096) {
+  std::vector<char> out(cap, '\0');
+  const size_t n = mm::writeSettingsReport(report, out.data(), out.size());
+  EXPECT_GT(n, 0u);
+  return std::string(out.data(), n);
+}
+
+std::string resultJson(const mm::SettingsResult& result) {
+  char out[512];
+  const size_t n = mm::writeSettingsResult(result, out, sizeof out);
+  EXPECT_GT(n, 0u);
+  EXPECT_EQ(n, std::strlen(out));
+  return std::string(out, n);
+}
+
+std::string repeated(char c, size_t n) { return std::string(n, c); }
+
+// 48 keys, every field of every one of them present and at the contract's bound: the largest
+// report this writer can make, which is what deliverable 4's figure is measured from.
+class TheLargestReport : public mm::SettingsKeys {
+ public:
+  TheLargestReport() {
+    key_ = repeated('k', mm::kMaxSettingKeyLen);
+    value_ = repeated('v', mm::kMaxSettingValueLen);
+    fallback_ = repeated('f', mm::kMaxSettingValueLen);
+    help_ = repeated('h', 160);
+    for (int i = 0; i < 12; i++) choiceText_.push_back(repeated('c', 32));
+    for (int i = 0; i < 12; i++) choices_.push_back(choiceText_[static_cast<size_t>(i)].c_str());
+  }
+
+  int count() const override { return mm::kMaxSettingsKeys; }
+
+  bool at(int i, mm::SettingDescription& out) const override {
+    if (i >= mm::kMaxSettingsKeys) return false;
+    out.key = key_.c_str();
+    out.kind = "integer";  // seven characters, as `decimal` is: the longest of the six words
+    out.value = value_.c_str();
+    out.hasSet = true;
+    out.set = true;
+    out.fallback = fallback_.c_str();
+    out.help = help_.c_str();
+    out.hasMin = true;
+    out.min = -9007199254740991.0;  // the longest a double is written as without an exponent
+    out.hasMax = true;
+    out.max = 9007199254740991.0;
+    out.hasMinLength = true;
+    out.minLength = 2147483647;
+    out.hasMaxLength = true;
+    out.maxLength = 2147483647;
+    out.choices = choices_.data();
+    out.choiceCount = 12;
+    return true;
+  }
+
+ private:
+  std::string key_;
+  std::string value_;
+  std::string fallback_;
+  std::string help_;
+  std::vector<std::string> choiceText_;
+  std::vector<const char*> choices_;
+};
+
+}  // namespace
+
+// The member's own line: the revision of what this board would report, and the ask in hand.
+TEST(Settings, TheSameInputMakesTheDotNetFixtureByteForByte) {
+  const std::string fixture = readFixture("AgentHeartbeatSettings.json");
+  ASSERT_FALSE(fixture.empty())
+      << "tests/fixtures/contracts/AgentHeartbeatSettings.json is missing - run tools/sync-fixtures.ps1";
+  const std::string member = readFixture("HeartbeatSettings.json");
+  ASSERT_FALSE(member.empty());
+
+  mm::HeartbeatSettings settings;
+  settings.revision = "7";
+  settings.hasAsk = true;
+  settings.id = 12;
+
+  const mm::ErrorCounter errors[] = {{"uplink", 0}};
+  mm::Heartbeat hb = theFixturesSample(errors, 1);
+  hb.hasNextCheckInS = true;
+  hb.nextCheckInS = 3600;
+  hb.hasMaxTransactionsThisWake = true;
+  hb.maxTransactionsThisWake = 12;
+  hb.settings = &settings;
+
+  EXPECT_EQ(fixture, heartbeatJson(hb));
+
+  // The two files are one sample, as the update's pair are: the settings file is
+  // AgentHeartbeat.json with the member appended, and the member on its own is a file of its own
+  // that the heartbeat holds verbatim.
+  const std::string withWake = readFixture("AgentHeartbeat.json");
+  ASSERT_FALSE(withWake.empty());
+  EXPECT_EQ(withWake.substr(0, withWake.size() - 1), fixture.substr(0, withWake.size() - 1))
+      << "AgentHeartbeatSettings.json is no longer AgentHeartbeat.json plus the settings";
+  EXPECT_NE(std::string::npos, fixture.find(member)) << "the heartbeat does not hold HeartbeatSettings.json";
+}
+
+// The one that matters for every consumer whose settings are its console's - every one that gives
+// the loop no provider: **no provider, no member, and the body does not move by a byte**. It is
+// also what makes a board safe from being asked at all: the server never asks one that writes no
+// member.
+TEST(Settings, AnAgentWithNoSettingsWritesTheHeartbeatItWroteBefore) {
+  const std::string noWake = readFixture("AgentHeartbeatNoWake.json");
+  ASSERT_FALSE(noWake.empty());
+  const mm::ErrorCounter errors[] = {{"uplink", 0}};
+  const mm::Heartbeat hb = theFixturesSample(errors, 1);
+  EXPECT_EQ(nullptr, hb.settings) << "the default is to carry no settings";
+  const std::string json = heartbeatJson(hb);
+  EXPECT_EQ(noWake, json);
+  EXPECT_EQ(std::string::npos, json.find("settings"));
+}
+
+// No ask in hand is the usual state of a board that can be set from the server: the revision
+// alone, and no `id`.
+TEST(Settings, WithNoAskInHandTheMemberIsTheRevisionAlone) {
+  mm::HeartbeatSettings settings;
+  settings.revision = "a9f31c";
+  const mm::ErrorCounter errors[] = {{"uplink", 0}};
+  mm::Heartbeat hb = theFixturesSample(errors, 1);
+  hb.settings = &settings;
+  const std::string json = heartbeatJson(hb);
+  EXPECT_NE(std::string::npos, json.find("\"settings\":{\"revision\":\"a9f31c\"}}")) << json;
+  EXPECT_EQ(std::string::npos, json.find("\"id\""));
+}
+
+// The member is the heartbeat's **last**, after the update: a board that is an observer with a
+// scope, an update in hand and settings of its own writes all four, in the record's order.
+TEST(Settings, TheMemberIsTheLastOfTheHeartbeat) {
+  mm::HeartbeatFlood flood;
+  flood.scope = "dk";
+  mm::HeartbeatUpdate update;
+  update.table = "two";
+  mm::HeartbeatSettings settings;
+  settings.revision = "7";
+
+  const mm::ErrorCounter errors[] = {{"uplink", 0}};
+  mm::Heartbeat hb = theFixturesSample(errors, 1);
+  hb.flood = &flood;
+  hb.update = &update;
+  hb.settings = &settings;
+  const std::string json = heartbeatJson(hb);
+  const size_t atFlood = json.find("\"flood\"");
+  const size_t atUpdate = json.find("\"update\"");
+  const size_t atSettings = json.find("\"settings\"");
+  ASSERT_NE(std::string::npos, atFlood);
+  ASSERT_NE(std::string::npos, atUpdate);
+  ASSERT_NE(std::string::npos, atSettings);
+  EXPECT_LT(atFlood, atUpdate);
+  EXPECT_LT(atUpdate, atSettings);
+  EXPECT_EQ(json.size() - 1, json.rfind('}'));
+  EXPECT_NE(std::string::npos, json.find("\"settings\":{\"revision\":\"7\"}}"));
+}
+
+// The report, from the three keys the .NET fixture was written from, and `SettingDescription.json`
+// - the first key, with every field of the shape in it - held verbatim inside it.
+TEST(SettingsReportBytes, TheSameInputMakesTheDotNetFixtureByteForByte) {
+  const std::string fixture = readFixture("SettingsReport.json");
+  ASSERT_FALSE(fixture.empty())
+      << "tests/fixtures/contracts/SettingsReport.json is missing - run tools/sync-fixtures.ps1";
+  const std::string one = readFixture("SettingDescription.json");
+  ASSERT_FALSE(one.empty());
+
+  TheFixturesKeys keys;
+  mm::SettingsReport report;
+  report.revision = "7";
+  report.keys = &keys;
+  const std::string json = reportJson(report);
+  EXPECT_EQ(fixture, json);
+  EXPECT_NE(std::string::npos, json.find(one)) << "the report does not hold SettingDescription.json verbatim";
+}
+
+TEST(SettingsReportBytes, AConsumerWithNothingToReportWritesAnEmptyArrayAndNotAnAbsentMember) {
+  mm::SettingsReport report;
+  report.revision = "7";
+  EXPECT_EQ("{\"revision\":\"7\",\"keys\":[]}", reportJson(report, 64));
+}
+
+// Deliverable 4: the largest report this writer can make, pinned. It is **over the contract's own
+// bound** - 16 384 characters of JSON, which the server refuses by name - so the figure is what
+// says a provider sizes its table and not its buffer: the per-field bounds alone allow a report no
+// server will store.
+TEST(SettingsReportBytes, TheLargestReportTheWriterCanMakeIsPinned) {
+  TheLargestReport keys;
+  mm::SettingsReport report;
+  const std::string revision = repeated('r', 32);
+  report.revision = revision.c_str();
+  report.keys = &keys;
+
+  std::vector<char> out(131072, '\0');
+  const size_t n = mm::writeSettingsReport(report, out.data(), out.size());
+  EXPECT_EQ(57992u, n) << "48 keys with every field at its bound";
+  EXPECT_GT(n, mm::kMaxSettingsReportLen)
+      << "the per-field bounds no longer allow a report over the one the server stores; say so in "
+         "the task's report, because a consumer could then size its buffer from them";
+
+  // And the same report into the buffer a consumer would size from the contract: **0**, as every
+  // writer of this library answers a body that did not fit, which is what tells the provider its
+  // table is too long for the room it gave.
+  std::vector<char> room(mm::kMaxSettingsReportLen + 1, '\0');
+  EXPECT_EQ(0u, mm::writeSettingsReport(report, room.data(), room.size()));
+}
+
+// The result, byte for byte, from the sample the fixture was written from: a refusal, with every
+// field of the shape in it.
+TEST(SettingsResultBytes, TheSameInputMakesTheDotNetFixtureByteForByte) {
+  const std::string fixture = readFixture("SettingsResult.json");
+  ASSERT_FALSE(fixture.empty())
+      << "tests/fixtures/contracts/SettingsResult.json is missing - run tools/sync-fixtures.ps1";
+  mm::SettingsResult result;
+  result.outcome = "refused";
+  result.revision = "7";
+  result.key = "display.timeout";
+  result.reason = "0..86400";
+  EXPECT_EQ(fixture, resultJson(result));
+}
+
+// The two shapes a real result has: an `applied` carries the revision and neither the key nor the
+// reason, and a `refused` carries those two and no revision, because nothing was stored.
+TEST(SettingsResultBytes, TheTwoRealShapesLeaveOutWhatTheyDoNotCarry) {
+  mm::SettingsResult applied;
+  applied.outcome = "applied";
+  applied.revision = "8";
+  EXPECT_EQ("{\"outcome\":\"applied\",\"revision\":\"8\"}", resultJson(applied));
+
+  mm::SettingsResult refused;
+  refused.outcome = "refused";
+  refused.key = "log.level";
+  refused.reason = "error | warn | info | debug";
+  EXPECT_EQ("{\"outcome\":\"refused\",\"key\":\"log.level\",\"reason\":\"error | warn | info | debug\"}",
+            resultJson(refused));
+}
+
+// A reason is whatever the provider wrote and goes through the one escaping rule this firmware
+// has, as a repeater's name does: it is printed on a page and must never break the body.
+TEST(SettingsResultBytes, AReasonIsEscapedAndNeverBreaksTheBody) {
+  mm::SettingsResult result;
+  result.outcome = "refused";
+  result.key = "mqtt1.host";
+  result.reason = "he typed \"x\" \\ and a tab\t";
+  EXPECT_NE(std::string::npos, resultJson(result).find("\"reason\":\"he typed \\\"x\\\" \\\\ and a tab\\t\""));
+}
+
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();

@@ -617,9 +617,10 @@ tried. A trace shows both directions; a pin is the cure.
 ## 4. `IUplink` — meshmaster.dk
 
 `agent/IUplink.h`. Seven calls of [API §3](https://github.com/twinoak/meshmaster.dk/blob/master/spec/API.md#3-agent-api-agentv1),
-each answering a `Call` record the library's `ServerPolicy` reads. **Every one of
-them blocks** until the server answered or the attempt failed; the library makes
-one at a time and never from inside another.
+and three more that have a body here and are asked of nobody who does not want
+them, each answering a `Call` record the library's `ServerPolicy` reads. **Every
+one of them blocks** until the server answered or the attempt failed; the library
+makes one at a time and never from inside another.
 
 What you must put on the wire for all of them:
 
@@ -664,6 +665,8 @@ exactly that, in `src/agent/AgentClient.cpp`, and caps at an hour itself.)
 | `postJobResult(jobId, body, len, jobsWaiting&, refusedWith&)` | 200 | `POST /agent/v1/jobs/{id}/result`. A late result is taken all the same and a duplicate `clientId` stores nothing twice, so this is safe to retry — which is what the offline buffer does. Set `jobsWaiting` from the answer's own `jobsWaiting` with **`mm::resultReplySaysJobsWaiting(body, len)`**, so the reply is parsed once, in your client, and the library is handed an answer rather than the bytes; false when the member was not there, and false whenever you return false. A wake claims again on it (§6). And set `refusedWith` to the **status** when the server answered one that is its verdict on this body, which is the third answer of §4.3 |
 | `extendLease(jobId, seconds, leaseUntil&)` | 200 | `POST /agent/v1/jobs/{id}/extend` with `{"seconds":N}` (1–1800). A **409 is "you are not the lease holder any more"** and is false. Nothing in the library calls this yet; it is here because the protocol has it and a long job of your own will want it |
 | `postUpdateResult(updateId, body, len, notFound&)` | 200 | `POST /agent/v1/updates/{id}/result` with the bytes `writeUpdateResult` made (§6.5). **This one has a body already**, so a consumer that cannot be updated from the server implements nothing and is never asked. A result the server already has is answered 200 too — the first one stands — so it is safe to retry, which the loop does at every heartbeat's turn; `notFound` is the one **404** (an id that is not this exit node's), and it means *stop posting it*, not *it failed* |
+| `postSettingsReport(body, len, refused&)` | 200 | `POST /agent/v1/settings/report` with the bytes `writeSettingsReport` made (§6.6). **This one has a body already** too, so a consumer whose settings are its console's implements nothing and is never asked. The newest report is what the server keeps, so it is safe to post again; `refused` is the **400** that names a field it will not store, which means *these bytes will not do*, not *it failed* |
+| `postSettingsResult(askId, body, len, notFound&)` | 200 | `POST /agent/v1/settings/{id}/result` with the bytes `writeSettingsResult` made (§6.6). **Defaulted** as the two above. A result the server already has is answered 200 — the first one stands — so it is safe to retry, which the loop does at every heartbeat's turn; `notFound` is the one **404** (an id that is not this exit node's, or is no ask at all) and it means *stop posting it* |
 | `postProgress(jobId, body, len)` | 200 | `POST /agent/v1/jobs/{id}/progress` with the bytes `writeProgressReport` made: an intermediate `data` and a note, kept on the job and replaced by the next. Not a result. Also uncalled by the library |
 | `hasConfig()`, `config()`, `last()`, `lastCall()`, `limiter()` | — | reads of what you kept. `last()` is the config call's `Outcome` (the console's `server` line); `lastCall()` is the record of the most recent call of any kind; `limiter()` is the client-side 120-a-minute ceiling (§4.2) |
 
@@ -942,7 +945,14 @@ neighbour list alone is more than the 8 kB of stack the Arduino loop task has.
    meshmaster.dk. Give none and the heartbeat is the heartbeat it always was,
    byte for byte, no ask is read, no claim is ever held and
    `postUpdateResult` is never called.
-7. **Drive it**, one of two ways:
+7. **The settings in the heartbeat** (optional, §6.6):
+   `agent.setSettingsProvider(&yours, &store, body, sizeof body)` if your unit's
+   settings may be seen and set from its page on meshmaster.dk. Give none and the
+   heartbeat is the heartbeat it always was, byte for byte, no member of the reply
+   is read and neither settings route is called — and the server never asks such
+   a unit for anything, because writing the member is what says it can be asked.
+   `store` and `body` are RAM of yours: the library allocates nothing.
+8. **Drive it**, one of two ways:
    - **`agent.loop()`** — call it for ever, as often as you like, with the link
      up. It does at most one blocking call per pass, in the .NET agent's order:
      the config call once, the heartbeat every accepted interval, then the
@@ -954,7 +964,7 @@ neighbour list alone is more than the 8 kB of stack the Arduino loop task has.
      sleeps. Returns a `WakeReport`; then you sleep for
      `report.acceptedIntervalS`, but never less than `report.sleepAtLeastS`,
      and call it again.
-8. **Across a sleep**: `const mm::WakeState s = agent.state();` into retained
+9. **Across a sleep**: `const mm::WakeState s = agent.state();` into retained
    storage as bytes before you sleep, and `agent.restore(s, awayMs)` after the
    next boot, before the wake. It is a trivially copyable POD of 76 bytes; every
    duration in it is a *duration* and not a deadline, because `millis()` restarts
@@ -982,7 +992,7 @@ neighbour list alone is more than the 8 kB of stack the Arduino loop task has.
    asked for is still running*), and was quiet for about ninety minutes after one
    failed call — six hours at an hourly wake, and a whole day at the backoff's
    two-minute ceiling.
-9. **What the sleep keeps** (optional, §5.1): `agent.setRetained(&store,
+10. **What the sleep keeps** (optional, §5.1): `agent.setRetained(&store,
    scratch, sizeof scratch)` once after `begin()`, with a store of yours and a
    scratch the image is built in — the library allocates nothing, so the RAM is
    yours; **`mm::kMaxKeptImageLen`** (19 368 bytes) is the largest image it can
@@ -1443,6 +1453,109 @@ The words — `committed`, `rolledBack`, `refused`, `stuck`, and a refusal's
 this library writes them as it is given them: the vocabulary lives at the two ends
 of the protocol, and a copy of it here would be a third that could drift.
 
+### 6.6 `ISettingsProvider` — the settings in the heartbeat, the ask in its reply (optional)
+
+Since `0.7.8`. A person on meshmaster.dk may see an exit node's settings on its
+page and change one, and the console still works: a `set` typed on a cable and an
+ask from the page are the same store, and whichever came last is what the unit
+runs. meshmaster.dk's
+[D-56](https://github.com/twinoak/meshmaster.dk/blob/master/spec/DECISIONS.md) is
+the decision and its `docs/dev/exit-node-settings.md` is the whole contract.
+
+**It is not a job**, for the update's own reason — a job belongs to a repeater and
+this is about the exit node itself — so it travels in the heartbeat and in the
+reply to it, and the two things the unit sends back have a route each.
+
+**This library does not know what a setting is.** Not a key, not a kind, not a
+value, not a bound, and not whether a value is good. What it knows is that the
+heartbeat has a `settings` member, that the reply may want a report or carry an
+ask, that there are two routes to post to, and that somebody else does all of it:
+
+```cpp
+class MySettings : public mm::ISettingsProvider {
+ public:
+  bool describeSettings(mm::HeartbeatSettings& out) override {
+    if (!canBeSetFromTheServer_) return false;  // no member at all, and never asked
+    out.revision = revision_;        // yours, opaque, and it moves when your table would
+    out.hasAsk = inHand_;            //   read differently - a counter, a hash, a time
+    out.id = id_;                    // only while an ask is in hand
+    return true;
+  }
+  void onSettingsReply(const mm::SettingsReply& reply) override {
+    if (reply.report) reportWanted_ = true;
+    if (reply.hasAsk) keepItForLater(reply.ask);   // the keys are gone when this returns
+  }
+  bool reportToPost(mm::SettingsReport& out) override {
+    if (!reportWanted_) return false;
+    out.revision = revision_;
+    out.keys = &myTable_;            // a mm::SettingsKeys of yours; the loop writes the bytes
+    return true;
+  }
+  void onReportPosted(bool taken, bool refused) override { … }
+  bool resultToPost(long long& id, mm::SettingsResult& out) override { … }
+  void onSettingsResultPosted(long long id, bool taken, bool notFound) override { … }
+};
+
+MySettings settings;
+mm::SettingsAskKeys askStore;        // ~2.3 kB, yours; namespace scope, never a local
+static char settingsBody[8192];      // where a report and a result are written
+agent.setSettingsProvider(&settings, &askStore, settingsBody, sizeof settingsBody);
+// or never call it, and nothing changes
+```
+
+Eight things to know, and then it is done:
+
+- **Absent is a first-class answer, and here it is also a lock.** No provider, or
+  a provider that returns `false`, means there is no `settings` member in the body
+  at all — and the server's own rule is that an exit node which writes no member
+  is **never asked and is asked for no report**. So a unit that implements none of
+  this cannot be set from the server even by a person who tries.
+- **Nothing is copied.** `revision` is yours and must be valid until the heartbeat
+  has been posted, as `HeartbeatIdentity`'s strings are. So is every string a key
+  of your table hands back, until the next `at()` call.
+- **The provider owns no JSON.** You enumerate a table — one
+  `mm::SettingDescription` at a time through `mm::SettingsKeys` — and the loop
+  writes the bytes with `mm::writeSettingsReport`; the result is a struct of four
+  strings and `mm::writeSettingsResult` writes that. The one buffer both go into
+  is the one you handed over, and **`mm::kMaxSettingsReportLen` (16 384) is the
+  most the server will store**: size it from the largest report your own table can
+  come to, and know that the per-field bounds alone would allow a report four
+  times that — which no server takes.
+- **A secret is write-only.** Your report says whether a secret is **set** and
+  never its value, at any revision. The value of one comes to you once, in an
+  ask, and the library keeps it nowhere: the store is wiped the moment
+  `onSettingsReply` returns, so there is no buffer of the library's that outlives
+  the call. Keep it the same way — in no log line, no kept result and no kept
+  image.
+- **An ask is all of its keys or none.** Check every key before you store any, and
+  let one key you refuse refuse the whole ask with that key's own reason, which is
+  what a `refused` result with a `key` and a `reason` says. **An ask that arrives
+  with `truncated` set is larger than this library can carry** (48 keys, and 2 kB
+  of names and values together) and is one to refuse whole for the same reason: the
+  keys you can see are not the ask.
+- **A key whose value is absent is *unset it***: run on that key's fallback again.
+  `mm::SettingsAskKeys::value(i)` is `nullptr` for such a key, which is how a null
+  member reaches this end.
+- **`onSettingsReply` is called from inside the heartbeat**, which on some
+  consumers happens inside a running job (`heartbeatIfOverdue`). Keep the ask and
+  act on it from your own loop, as you would an update's.
+- **The loop decides nothing about what is new.** Every member a reply carries is
+  handed over, the same ask `id` included, because only you know what you have in
+  hand; the server carries the ask in every reply until it has a result. One post
+  goes out per heartbeat's turn, the **result before the report** — the server
+  gives an ask an hour to be answered and asks for a report at every heartbeat
+  until one comes — and in a `wake()` the step is bounded by the same byte cap and
+  the same uplink seconds as every other, so a report that will not fit is kept
+  for the next wake (`report.settings`).
+
+The words — `text`, `secret`, `integer`, `decimal`, `onOff`, `choice` for a kind,
+`on` / `off` for an on/off value, `applied` / `refused` for an outcome — are
+meshmaster.dk's and this library writes them as it is given them: the vocabulary
+lives at the two ends of the protocol, and a copy of it here would be a third that
+could drift. Nothing is bounded here either; the bounds are
+`docs/dev/exit-node-settings.md`'s, and a field over one has the server refuse the
+report by name while the exit node stays on the air.
+
 ## 7. `IJobExtension` — your own job types
 
 `agent/IJobExtension.h`. A claimed job whose `type` is none of the thirteen is
@@ -1542,7 +1655,12 @@ Two sets, both copied and **never edited here**:
   agent API's envelopes, generated by `MeshMaster.Contracts`' own round-trip
   tests in `twinoak/meshmaster.dk` and copied byte for byte.
   `MANIFEST.txt` names the commit they came from, with a sha256 and a size per
-  file; at `v0.7.1` it is **`461469e`**, 79 files, which pile 1.11 reached from
+  file; at `v0.7.8` it is **`d1fe99b`**, 109 files, which pile 1.25 reached from
+  `v0.7.2`'s `28daabd` (95) in **one step that added fourteen files and changed no
+  existing file's bytes** (p1.25-77): the settings' nine (§6.6), the four of
+  meshmaster.dk's task p4.47-253 that had waited in `contracts-ahead/` since pile
+  1.20 — the same bytes as the lines that waited — and a refused noise-scope
+  result this firmware does not write. At `v0.7.1` it was **`461469e`**, 79 files, which pile 1.11 reached from
   `v0.7.0`'s `299df66` (78) in **one step that added one file and changed no
   existing file's bytes**: `JobResultReportWithClock.json`, the result envelope
   with the two members a login's reply pays for (p1.11-53, §6.4). At `v0.7.0` it
@@ -1623,14 +1741,25 @@ goes. The copied tree is the contract; this one is a promissory note, and a
 difference between them is a wire the two ends do not agree on, found before a
 release rather than after.
 
-**Four wait there today**, all of them `0.7.6`'s and all written from the four
-lines meshmaster.dk's task 253 carries: `ClaimRequestLeft.json`, a claim with the
-optional `transactionsLeft` after `max`; `JobResultReplyWaiting.json`, the answer
-to a result with `jobsWaiting` last; and `ClaimRequestHolding.json` and
-`ClaimRequestHoldingNothing.json`, a claim that says what the exit node holds and
-the same member empty. The fixtures they extend — `ClaimRequest.json` and
+**None waits there today.** Ten have, and all ten came across the same bytes as
+the lines that had waited: the neighbours result and the update's five in the sync
+of 19 November (below), and `0.7.6`'s four — `ClaimRequestLeft.json`,
+`JobResultReplyWaiting.json`, `ClaimRequestHolding.json` and
+`ClaimRequestHoldingNothing.json`, from meshmaster.dk's task 253 — in task
+p1.25-77's sync of 4 December, each compared with the copied file before the
+waiting one was deleted. The fixtures they extend — `ClaimRequest.json` and
 `JobResultReply.json` — are unchanged to the byte, because every member is left
 out when there is nothing to say.
+
+**The settings' nine came in the same sync** (task p1.25-77, meshmaster.dk's task
+p4.52-271) and never waited here at all, because that side landed first:
+`HeartbeatSettings.json` and `AgentHeartbeatSettings.json` for the heartbeat's
+member, `SettingsReply.json`, `SettingsAsk.json`, `SettingValue.json` and
+`HeartbeatReplySettings.json` for the member of its reply, `SettingsReport.json`
+with `SettingDescription.json` for the report, and `SettingsResult.json` for the
+result (§6.6). Nothing of yours stops compiling for them — they are an addition —
+and the four that nest hold their member verbatim, which is the deepest nesting
+the copied tree has: a key inside an ask inside a member inside a reply.
 
 **The six below waited** for meshmaster.dk's tasks 239
 and 244, the sync of 19 November brought every one of them byte for byte, and
@@ -1693,8 +1822,9 @@ tag** the first heading of `CHANGELOG.md` is that release's own. Report both ver
 | change what the library *reads* of a repeater's reply | the companion fixtures move, and the pinned MeshCore tag in `platformio.ini`'s `[meshcore]` with them |
 | add a job type, a log line, a console report | nothing; new behaviour behind the same interfaces |
 | add a defaulted argument to a method of `AgentLoop` — `restore()`'s `awayMs` (task p1.10-42) | **nothing stops compiling**, and what changed is the meaning of a call you already make: read the changelog's entry and pass the figure if you have it. A device that never sleeps has nothing to do |
-| add a method to `IUplink` **with a body** — `postUpdateResult` (task p1.15-61) | **nothing stops compiling.** It is the one way a call can be added to that seam without breaking every tree that pins it, and it is only ever called for a consumer that gave the loop an `IUpdateProvider` (§6.5). Override it when you want the call; ignore it and your unit is as it was |
-| add an optional heartbeat member behind a provider — the `observer` (§6.1), the `update` (§6.5) | **nothing stops compiling**, and the body does not move by a byte until you hand the loop a provider. The fixtures' manifest commit moves, which is the row above |
+| add a method to `IUplink` **with a body** — `postUpdateResult` (task p1.15-61), `postSettingsReport` and `postSettingsResult` (task p1.25-77) | **nothing stops compiling.** It is the one way a call can be added to that seam without breaking every tree that pins it, and each is only ever called for a consumer that gave the loop the provider it belongs to (§6.5, §6.6). Override it when you want the call; ignore it and your unit is as it was |
+| add an optional heartbeat member behind a provider — the `observer` (§6.1), the `update` (§6.5), the `settings` (§6.6) | **nothing stops compiling**, and the body does not move by a byte until you hand the loop a provider. The fixtures' manifest commit moves, which is the row above |
+| **add a member to a struct the library fills for you** - `HeartbeatReply`'s `settings` and the `settingsStore` it is read into (task p1.25-77) | **nothing stops compiling, and no interface moves**: the struct is the library's to size and yours only to declare. It is **48 bytes larger** - 312 to 360, the same on a 64-bit host and on an ESP32 build - so a frame that holds one grows with it: on this firmware's boards those are `AgentLoop::doHeartbeat` (672 bytes) and `mm::parseHeartbeatReply` (928), both well inside the 1 024 its frame rail allows. The keys of an ask are **not** in it: they go in a `mm::SettingsAskKeys` of yours (2 248 bytes), handed over with the provider, so a consumer that gives none pays one pointer. The one field of the struct *you* may fill is `settingsStore`, and the loop fills it for you |
 | **widen a bounded field of a struct the library fills, and add a flag beside it** - `OwnerInfoReply::firmware` from 24 to 64 characters and `firmwareCut` (task p1.23-75) | **nothing stops compiling, and no interface moves**: the struct is the library's to size and yours only to declare. Two things move with it. It is **40 characters and one `bool` larger** - 181 bytes to 222 - so a frame or a static that holds one grows with it: on the first consumer it is a local of the status job, whose frame goes from 384 bytes to 416 on both ESP32 builds. And the **status result** it is written into is up to 40 characters longer, so anything of yours that counts a result's bytes needs the room: the library's own figures are `JobRunner::kDataCap` (8 192) and `ResultBuffer::kCapacityBytes` (12 288), both unmoved, and the widest status result this library can write is 583 bytes. Size nothing of this by hand: `mm::kMaxFirmwareVersionLen` is the width, and it is the same constant as `mm::kMaxConfigTextLen`, the `ver` reply's - which is the point of the change, because an exit node that read one firmware at two widths told the server two firmwares |
 | change `WakeState`'s layout | `WakeState::kVersion` goes up, and `restore()` refuses your stored blob rather than misreading it. You lose a backoff across one sleep, which is the right failure |
 | change the kept image's layout (§5.1) | `kKeptImageVersion` goes up. A version this library knows is read — `0.7.2` reads version 1 as an image with no batch pending, so that update costs nothing — and any other is refused whole, counted, and written over by the next wake, which loses what one sleep kept, once, and says so |
@@ -1767,6 +1897,9 @@ image ships:
 | `postJobResult(id, body, len, waiting&)` | `POST /agent/v1/jobs/{id}/result`, body from `mm::writeJobResult`; 200 or keep it for later. `waiting` from `mm::resultReplySaysJobsWaiting` over the answer |
 | `extendLease(id, seconds, until&)` | `POST /agent/v1/jobs/{id}/extend`, body from `mm::writeExtendRequest` → `mm::parseExtendReply`; 409 is false |
 | `postProgress(id, body, len)` | `POST /agent/v1/jobs/{id}/progress`, body from `mm::writeProgressReport` → `mm::parseProgressReply` |
+| `postUpdateResult(id, body, len, notFound&)` | `POST /agent/v1/updates/{id}/result`, body from `mm::writeUpdateResult`. **Defaulted**: implement it only with an `IUpdateProvider` (§6.5) |
+| `postSettingsReport(body, len, refused&)` | `POST /agent/v1/settings/report`, body from `mm::writeSettingsReport`; `refused` is the 400. **Defaulted**: implement it only with an `ISettingsProvider` (§6.6) |
+| `postSettingsResult(id, body, len, notFound&)` | `POST /agent/v1/settings/{id}/result`, body from `mm::writeSettingsResult`. **Defaulted**, as the two above |
 | `configured()`, `link()`, `limiter()`, `last()`, `lastCall()` | the modem's own state, a `mm::RateLimiter` of 120 a minute, and the `Call` record of §4.1 |
 
 **`IPlatform` → the ESP-IDF**, and in the Walter's case mostly onto interfaces it

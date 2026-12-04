@@ -33,7 +33,62 @@ disagree.
 
 ## v0.7.8
 
-Nothing yet.
+Piles 1.24 and 1.25 (`tasks/phase-1.24/`, `tasks/phase-1.25/`), in progress.
+**`agent-core` 0.7.8** in the three manifests; MeshCore is still
+**`companion-v1.18.0`, `81dbae59`** and `kMeshReplyDataCap` 184 and
+`kMeshPathCap` 64 are unmoved. **No method of any interface moved**, and the
+contract fixtures' manifest commit did: `28daabd` → **`d1fe99b`**, 14 files added
+and no existing file's bytes changed. One **optional** interface is new,
+`mm::ISettingsProvider` — an exit node's settings seen and set from its page on
+meshmaster.dk (p1.25-77, its D-56) — and it costs a consumer that does not want
+it nothing at all. The four questions:
+
+- **Did a method move?** **No.** `IUplink` gained **two methods with bodies**,
+  `postSettingsReport(body, len, refused&)` and
+  `postSettingsResult(askId, body, len, notFound&)`, which is the one way a call
+  can be added to that seam without breaking every tree that pins it — the same
+  way `postUpdateResult` was added at `0.7.2`. **Neither is ever called for a
+  consumer that gave the loop no `ISettingsProvider`**, so a tree that overrides
+  neither compiles and behaves exactly as it did. `AgentLoop` gained
+  `setSettingsProvider(provider, store, body, bodyLen)`; nothing of `IMesh`,
+  `IPlatform`, `IClock`, `IJobExtension`, `JobContext`, `ResultWriter`,
+  `TextOut`, `Backoff`, `WakeState` or `IRetained` moved.
+- **Did `kMeshReplyDataCap` or `kMeshPathCap` move?** **No**: 184 and 64.
+- **Did the fixtures' manifest commit move?** **Yes**, `28daabd` → `d1fe99b`,
+  **95 files to 109**, and **no existing file's bytes changed** — so nothing of
+  yours stops compiling and nothing of what you already write moves. What is new:
+  the settings' nine (`HeartbeatSettings.json`, `AgentHeartbeatSettings.json`,
+  `SettingsReply.json`, `SettingsAsk.json`, `SettingValue.json`,
+  `HeartbeatReplySettings.json`, `SettingsReport.json`,
+  `SettingDescription.json`, `SettingsResult.json`); the four of meshmaster.dk's
+  task p4.47-253 that had waited in `tests/fixtures/contracts-ahead/` since
+  `0.7.6` and came across the same bytes as the lines that waited
+  (`ClaimRequestLeft.json`, `JobResultReplyWaiting.json`,
+  `ClaimRequestHolding.json`, `ClaimRequestHoldingNothing.json`); and
+  `NoiseScopeSessionResultRefused.json`, a shape this library does not write.
+- **The version, and the MeshCore pin:** `agent-core` **0.7.8**, read against
+  MeshCore **`companion-v1.18.0`** (`81dbae59`).
+
+**What the new interface is for, in one paragraph** — the whole of it is
+[`docs/library.md`](docs/library.md) §6.6. A person on meshmaster.dk may now see
+an exit node's settings on its page and change one. It is **not a job**: it
+travels in the heartbeat's new `settings` member and in the reply's, and the unit
+posts a report of its own table of keys and the result of an ask on two routes of
+their own. The library knows **what a setting is not**: it writes the member a
+provider fills, hands the reply's member over as it came, writes the bytes of a
+report from what the provider enumerates (`mm::SettingsKeys`,
+`mm::writeSettingsReport`) and of a result from four strings
+(`mm::writeSettingsResult`), and decides nothing else. Three things are worth a
+consumer's attention. **Writing no member is a lock**: the server never asks an
+exit node that writes none, so a unit that implements none of this cannot be set
+from the server at all. **A secret is write-only**: a report says whether one is
+set and never its value, and the ask's values are handed over once and wiped from
+the library's store the moment the call returns. And the RAM is yours, as a kept
+image's is: a `mm::SettingsAskKeys` (2 248 bytes) for the keys of an ask and a
+buffer for the two bodies, sized from `mm::kMaxSettingsReportLen` (16 384), which
+is the longest report meshmaster.dk will store. One struct the library fills grew
+with it: `HeartbeatReply` is 48 bytes larger, 312 to 360 - the same on a 64-bit host and on
+an ESP32 build.
 
 ## v0.7.7
 
