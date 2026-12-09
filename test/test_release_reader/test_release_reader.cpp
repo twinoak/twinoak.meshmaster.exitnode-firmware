@@ -286,10 +286,14 @@ TEST(TheSpecificationsManifests, ASignatureByAKeyNobodyHoldsFailsCheckOne) {
 
 // --------------------------------------------------------------------- this product's own release
 
-TEST(ThisProductsRelease, ReadsWithNoRefusalForBothBoards) {
+// Every board tools/release/build_release.py's BOARDS publishes, which since task p1.28-84 is
+// three. A board added there and not here would leave its image unread by anything.
+const std::vector<std::string> kBoards = {"heltec_v3", "heltec_v4", "thinknode_m7"};
+
+TEST(ThisProductsRelease, ReadsWithNoRefusalForEveryBoard) {
   const std::vector<uint8_t> manifest = release("manifest.json");
   size_t files = 0;
-  for (const std::string board : {"heltec_v3", "heltec_v4"}) {
+  for (const std::string& board : kBoards) {
     const ReleaseInfo info = readFixture(board);
     EXPECT_STREQ("twinoak-exitnode-firmware", info.product);
     EXPECT_STREQ("0.0.0-test+1a2b3c4", info.version);
@@ -320,12 +324,12 @@ TEST(ThisProductsRelease, ReadsWithNoRefusalForBothBoards) {
     EXPECT_EQ(release(ota->name).size(), ota->size);
     EXPECT_EQ(release(factory->name).size(), factory->size);
   }
-  EXPECT_EQ(4u, files) << "the manifest names four files: two boards, two files each";
+  EXPECT_EQ(2u * kBoards.size(), files) << "the manifest names two files for each board";
   EXPECT_NE(nullptr, std::strstr(text(manifest).c_str(), "\"schema\": 1"));
 }
 
 TEST(ThisProductsRelease, ChecksFourAndFivePassForEveryFileOfEveryBoard) {
-  for (const std::string board : {"heltec_v3", "heltec_v4"}) {
+  for (const std::string& board : kBoards) {
     const ReleaseInfo info = readFixture(board);
     for (size_t i = 0; i < info.fileCount; i++) {
       const std::vector<uint8_t> blob = release(info.files[i].name);

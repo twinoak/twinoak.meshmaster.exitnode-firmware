@@ -22,6 +22,11 @@
                   UTF-8 without a byte-order mark, LF, at most 16 384 bytes, every line a bullet
                   or a bullet's continuation, and nothing of Markdown but **bold** and `code`.
                   It stops with the line that broke it, before anything is uploaded.
+      boards      the flashing table of the release's notes, from the files that were built: one
+                  row a board, with the name a person reads, and beside it the lines that are
+                  true of one board and not of the others - a board nobody releasing this
+                  firmware has run, and what a board's image links that this repository's MIT
+                  licence does not cover.
       move        after the release is out: the lines into release-notes/vX.Y.Z.md as published,
                   release-notes/unreleased/ emptied, the version moved to the next patch in every
                   place that carries it, and CHANGELOG.md's next section opened.
@@ -49,7 +54,7 @@
     docs/release.md is the page. tasks/RUNBOOK.md is where a task is told to leave its line.
 
 .PARAMETER Action
-    check, plan, notes, whatsnew, move, pr-body, outcome or ci-commit. See above.
+    check, plan, notes, whatsnew, boards, move, pr-body, outcome or ci-commit. See above.
 
 .PARAMETER Repository
     The working tree to act in. The repository root by default.
@@ -69,9 +74,15 @@
     whatsnew: the WHATSNEW.md to hold to its shape - the file the notes' step wrote, as it will
     be uploaded.
 
+.PARAMETER Dir
+    boards: where the release's .bin files are. The table is built from the files that are there,
+    so a board whose build did not arrive is in no row.
+
 .PARAMETER Tag
     pr-body, outcome: the tag of the release that was just published. It is passed in rather than
     read, because by then the move has already put the NEXT version in VERSION.
+    boards: the vX.Y.Z in the published files' names, which for a dry run is v0.0.0-dryrun and not
+    the tag `plan` named.
 
 .PARAMETER Branch
     outcome: the branch the notes' commit was pushed to, release/vX.Y.Z.
@@ -105,13 +116,14 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('check', 'plan', 'notes', 'whatsnew', 'move', 'pr-body', 'outcome', 'ci-commit')]
+    [ValidateSet('check', 'plan', 'notes', 'whatsnew', 'boards', 'move', 'pr-body', 'outcome', 'ci-commit')]
     [string]$Action = '',
     [string]$Repository = '',
     [string]$Ref = '',
     [string]$Sha = '',
     [string]$Out = '',
     [string]$File = '',
+    [string]$Dir = '',
     [string]$Tag = '',
     [string]$Branch = '',
     [string]$Number = '',
@@ -162,6 +174,39 @@ $script:ReleaseOwnPrefixes = @('release-notes/')
 # both read it from here. Taking the checks off master is what would let the job merge its own
 # pull request (pile 1.12's FOLLOWUPS.md, Thomas's to decide).
 $script:MasterRequires = @('build (heltec_v3)', 'native tests')
+
+# ---- the boards a release publishes -------------------------------------------------------------
+
+# EVERY BOARD THE RELEASE PUBLISHES, in release.yml's matrix order, and the name a PERSON reads in
+# the notes' flashing table. The environment names are tools/release/build_release.py's `BOARDS`
+# and the two workflows' matrices; the LABELS are here and nowhere else, which is why `boards`
+# below builds that table rather than a `case` in release.yml's shell. A file in the release for a
+# board that is not here stops the run before anything is published: a release must not offer a
+# file under a name nobody chose. The self-test holds this list against `BOARDS`.
+$script:BoardLabels = [ordered]@{
+    'heltec_v3'    = 'Heltec V3'
+    'heltec_v4'    = 'Heltec V4'
+    'thinknode_m7' = 'ThinkNode M7'
+}
+
+# BOARDS NOBODY WHO RELEASES THIS FIRMWARE HAS RUN (task p1.28-84). Each board named here gets one
+# line of its own in the release's notes saying so, beside the flashing table, for as long as it is
+# named. **Taking a board off this list is deleting one line of it**, and that follows a person's
+# log from the bench - docs/field.md's sheet is the walk and the phase's FOLLOWUPS.md is where its
+# lines land. An empty list is the ordinary state of this repository and prints nothing.
+$script:BoardsNobodyHasRun = @('thinknode_m7')
+
+# The line each of them gets, with the board's label. One line, on the release's page, where a
+# person chooses a file - not in WHATSNEW.md, which is this release's own news and not a standing
+# fact about a board.
+$script:BoardNotRunLine = '- **Nobody who releases this firmware has run a {0}.** Its image is built here and its tests are the same tests, and no line of that board''s own serial console has been read back: what it does on its radio, its LEDs, its memory and its network port is unverified. The first person to flash one is the first to see it run, and `docs/field.md` in the repository is the walk to read it off - whose lines are what takes this line away again.'
+
+# WHAT A BOARD'S IMAGE LINKS that this repository's MIT licence does not cover, by board, for the
+# files of that board and of no other. A person who is handed a `.bin` is told in the notes of the
+# release they got it from. README.md's *Licence* is the whole of it; this is the short form.
+$script:BoardLinks = [ordered]@{
+    'thinknode_m7' = '- **The {0}''s two files link a copyleft library.** They statically link `liamcottle/ESP32-CH390` at commit `47b401f1de546118b03c18b5689dedec45871f2d`, the driver for that board''s CH390 Ethernet chip, which is **LGPL-3.0-or-later**; no other board''s files hold a byte of it. What that licence asks is that the library can be replaced in the image, and this repository at this tag is that: the pin and every flag the image is built with are in `platformio.ini`, the two source files that use it are `src/net/EthLink.h` and `src/net/EthLink.cpp`, and `README.md`''s *Licence* says the rest.'
+}
 
 # The identity the workflow commits as. ci-commit insists on it: a commit touching only the files
 # above, made by anybody else, is a commit ci did run on and must be waited for.
@@ -628,6 +673,65 @@ function Invoke-WhatsNew {
     $lines = @(($text -split "`n") | Where-Object { $_.Length -gt 0 })
     Write-Output $text.TrimEnd("`n")
     Write-Output "WHATSNEW.md holds its shape: $($lines.Count) line(s), $([System.Text.Encoding]::UTF8.GetByteCount($text)) of at most $script:MaxWhatsNewBytes bytes."
+}
+
+# ---- boards --------------------------------------------------------------------------------------
+
+# The flashing table of the release's notes, and the lines that are one board's own. Built from
+# the files that are in the release - so the table names what was really built and uploaded - with
+# the label of each board, and the per-board lines of the two lists above after it. release.yml
+# writes it beside the release and `cat`s it into NOTES.md.
+function Invoke-Boards {
+    param([string]$Dir, [string]$Tag, [string]$Out)
+
+    if (-not $Dir) { throw 'Name the directory with -Dir: where the release''s .bin files are.' }
+    if (-not $Tag) { throw 'Name the tag with -Tag: the vX.Y.Z in the published files'' names.' }
+    if (-not [System.IO.Path]::IsPathRooted($Dir)) { $Dir = Join-Path (Get-Location).Path $Dir }
+    if (-not (Test-Path -LiteralPath $Dir)) { throw "There is no ${Dir}: the release's files go there." }
+
+    $suffix = "-$Tag-merged.bin"
+    $prefix = 'meshmaster-agent-'
+    $found = @()
+    foreach ($file in @(Get-ChildItem -LiteralPath $Dir -Filter "$prefix*$suffix" -File | Sort-Object Name)) {
+        $board = $file.Name.Substring($prefix.Length, $file.Name.Length - $prefix.Length - $suffix.Length)
+        if (-not $script:BoardLabels.Contains($board)) {
+            throw "The release carries $($file.Name) and tools/release.ps1 has no name for the board '$board': add it to `$script:BoardLabels, beside build_release.py's BOARDS and both workflows' matrices. A release does not offer a file under a name nobody chose."
+        }
+        $found += $board
+    }
+    if ($found.Count -eq 0) {
+        throw "There is no $prefix<board>$suffix in ${Dir}: the build left nothing to make a flashing table of."
+    }
+
+    # The list's order, which is the matrix's, and not the order a directory listing came back in.
+    $boards = @($script:BoardLabels.Keys | Where-Object { $found -contains $_ })
+
+    $lines = @()
+    $lines += '| Board | First install: a new board, or one running other firmware | Upgrade: a board already running this firmware |'
+    $lines += '|---|---|---|'
+    foreach ($board in $boards) {
+        $lines += ('| {0} | `{1}{2}-{3}-merged.bin` | `{1}{2}-{3}.bin` |' -f $script:BoardLabels[$board], $prefix, $board, $Tag)
+    }
+    foreach ($board in $boards) {
+        if ($script:BoardsNobodyHasRun -contains $board) {
+            $lines += ''
+            $lines += ($script:BoardNotRunLine -f $script:BoardLabels[$board])
+        }
+    }
+    foreach ($board in $boards) {
+        if ($script:BoardLinks.Contains($board)) {
+            $lines += ''
+            $lines += ($script:BoardLinks[$board] -f $script:BoardLabels[$board])
+        }
+    }
+
+    $text = ($lines -join "`n") + "`n"
+    if ($Out) {
+        if (-not [System.IO.Path]::IsPathRooted($Out)) { $Out = Join-Path (Get-Location).Path $Out }
+        Write-Text $Out $text
+    }
+    Write-Output $text.TrimEnd("`n")
+    Write-Pair 'boards' ($boards -join ',')
 }
 
 # ---- move ----------------------------------------------------------------------------------------
@@ -1199,6 +1303,108 @@ function Invoke-SelfTest {
         if ((Flat $r.text) -notmatch 'carriesalink') { throw "check did not say why: $($r.text)" }
     }
 
+    # 8b. The flashing table of the release's notes, and the lines that are one board's own
+    # (task p1.28-84). release.yml `cat`s what this writes into NOTES.md, so this is the only test
+    # there is of which boards a release offers and under what names.
+    function New-FakeRelease {
+        param([string]$Name, [string[]]$Boards, [string]$Tag = 'v1.2.3')
+
+        $dir = Join-Path $scratch $Name
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        foreach ($board in $Boards) {
+            foreach ($suffix in @('', '-merged')) {
+                Write-Text (Join-Path $dir "meshmaster-agent-$board-$Tag$suffix.bin") "not an image`n"
+            }
+        }
+        return $dir
+    }
+
+    Confirm 'the notes'' table has a row a board, in the matrix''s order, with both of its file names' {
+        # Out of order on disk on purpose: the rows follow $script:BoardLabels and not the listing.
+        $dir = New-FakeRelease -Name 'three-boards' -Boards @('thinknode_m7', 'heltec_v3', 'heltec_v4')
+        $out = Join-Path $scratch 'boards-three.md'
+        $r = Run -Root $h -Arguments @('-Action', 'boards', '-Dir', $dir, '-Tag', 'v1.2.3', '-Out', $out)
+        if ($r.code -ne 0) { throw "exit $($r.code): $($r.text)" }
+        $text = Read-Text $out
+        $rows = @(($text -split "`n") | Where-Object { $_ -match '^\| (Heltec|ThinkNode)' })
+        if ($rows.Count -ne 3) { throw "expected three rows, got $($rows.Count): $text" }
+        if ($rows[0] -notmatch '^\| Heltec V3 ') { throw "the first row is not the V3's: $($rows[0])" }
+        if ($rows[2] -notmatch '^\| ThinkNode M7 ') { throw "the last row is not the M7's: $($rows[2])" }
+        foreach ($board in @('heltec_v3', 'heltec_v4', 'thinknode_m7')) {
+            foreach ($name in @("meshmaster-agent-$board-v1.2.3-merged.bin", "meshmaster-agent-$board-v1.2.3.bin")) {
+                if ($text -notmatch [regex]::Escape("``$name``")) { throw "the table does not name $name : $text" }
+            }
+        }
+    }
+
+    Confirm 'and the M7 carries the line that nobody has run it and the line of what its image links' {
+        $dir = New-FakeRelease -Name 'm7-lines' -Boards @('heltec_v3', 'thinknode_m7')
+        $out = Join-Path $scratch 'boards-m7.md'
+        $r = Run -Root $h -Arguments @('-Action', 'boards', '-Dir', $dir, '-Tag', 'v1.2.3', '-Out', $out)
+        if ($r.code -ne 0) { throw "exit $($r.code): $($r.text)" }
+        # The FILE and not the child's console: these two lines are long, and a console wraps.
+        $text = Read-Text $out
+        if ($text -notmatch 'Nobody who releases this firmware has run a ThinkNode M7\.') { throw "no unrun line: $text" }
+        if ($text -notmatch 'LGPL-3\.0-or-later') { throw "no licence line: $text" }
+        if ($text -notmatch '47b401f1de546118b03c18b5689dedec45871f2d') { throw "the licence line does not name the commit: $text" }
+        # One line each, and about the M7 and no other board.
+        if (@(($text -split "`n") | Where-Object { $_ -match 'Nobody who releases' }).Count -ne 1) { throw "not one unrun line: $text" }
+        if (@(($text -split "`n") | Where-Object { $_ -match 'link a copyleft library' }).Count -ne 1) { throw "not one licence line: $text" }
+        if ($text -match 'Heltec V3''s two files link') { throw "the licence line is not the M7's alone: $text" }
+    }
+
+    Confirm 'a board whose files the release does not carry gets neither a row nor a line' {
+        $dir = New-FakeRelease -Name 'two-boards' -Boards @('heltec_v3', 'heltec_v4')
+        $r = Run -Root $h -Arguments @('-Action', 'boards', '-Dir', $dir, '-Tag', 'v1.2.3')
+        if ($r.code -ne 0) { throw "exit $($r.code): $($r.text)" }
+        if ($r.text -match 'ThinkNode') { throw "it named a board the release does not carry: $($r.text)" }
+        if ($r.text -match 'Nobody who releases') { throw "it carried the unrun line anyway: $($r.text)" }
+    }
+
+    Confirm 'a file for a board the script has no name for stops the release, naming the board' {
+        $dir = New-FakeRelease -Name 'a-stranger' -Boards @('heltec_v3', 'some_board')
+        $r = Run -Root $h -Arguments @('-Action', 'boards', '-Dir', $dir, '-Tag', 'v1.2.3')
+        if ($r.code -eq 0) { throw 'it published a file nobody named' }
+        if ((Flat $r.text) -notmatch "nonamefortheboard'some_board'") { throw "did not say why: $($r.text)" }
+    }
+
+    Confirm 'and an empty release directory stops it too, rather than printing an empty table' {
+        $dir = New-FakeRelease -Name 'nothing-built' -Boards @()
+        $r = Run -Root $h -Arguments @('-Action', 'boards', '-Dir', $dir, '-Tag', 'v1.2.3')
+        if ($r.code -eq 0) { throw 'it made a table of nothing' }
+        if ((Flat $r.text) -notmatch 'nothingtomakeaflashingtableof') { throw "did not say why: $($r.text)" }
+    }
+
+    # The one case that is about THIS repository and not about a scratch one: a board the release
+    # tooling publishes and the table has no name for would stop a release at the step above, and
+    # the place to find that out is a pull request.
+    Confirm 'every board build_release.py publishes has a name in the table' {
+        $py = Read-Text (Join-Path $PSScriptRoot 'release/build_release.py')
+        if ($py -notmatch '(?m)^BOARDS = \(([^)]*)\)') { throw 'build_release.py has no BOARDS tuple' }
+        $boards = @([regex]::Matches($Matches[1], '"([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+        if ($boards.Count -lt 2) { throw "read $($boards.Count) board(s) out of BOARDS" }
+        foreach ($board in $boards) {
+            if (-not $script:BoardLabels.Contains($board)) { throw "BOARDS has '$board' and `$script:BoardLabels has no name for it" }
+        }
+        foreach ($board in @($script:BoardLabels.Keys)) {
+            if ($boards -notcontains $board) { throw "`$script:BoardLabels names '$board' and BOARDS does not publish it" }
+        }
+        # And the order is one order, so the notes' table is the matrix's order.
+        if ((@($script:BoardLabels.Keys) -join ',') -ne ($boards -join ',')) {
+            throw "the two lists are in different orders: $(@($script:BoardLabels.Keys) -join ',') and $($boards -join ',')"
+        }
+    }
+
+    # And every board on the two per-board lists is a board that exists.
+    Confirm 'the per-board lines are about boards the release publishes' {
+        foreach ($board in @($script:BoardsNobodyHasRun)) {
+            if (-not $script:BoardLabels.Contains($board)) { throw "`$script:BoardsNobodyHasRun names '$board', which is no board of this release" }
+        }
+        foreach ($board in @($script:BoardLinks.Keys)) {
+            if (-not $script:BoardLabels.Contains($board)) { throw "`$script:BoardLinks names '$board', which is no board of this release" }
+        }
+    }
+
     # 9. A release asked for from a commit that is not master's head.
     Confirm 'a release from a commit behind master''s head is refused' {
         & git -C $h update-ref refs/remotes/origin/master HEAD | Out-Null
@@ -1401,7 +1607,7 @@ if ($SelfTest) {
     return
 }
 
-if (-not $Action) { throw 'Name an -Action (check, plan, notes, whatsnew, move, pr-body, outcome, ci-commit) or -SelfTest. Get-Help .\tools\release.ps1 -Detailed.' }
+if (-not $Action) { throw 'Name an -Action (check, plan, notes, whatsnew, boards, move, pr-body, outcome, ci-commit) or -SelfTest. Get-Help .\tools\release.ps1 -Detailed.' }
 
 $root = Resolve-Root $Repository
 
@@ -1410,6 +1616,7 @@ switch ($Action) {
     'plan' { Invoke-Plan -Root $root -Ref $Ref -IsDryRun ([bool]$DryRun) }
     'notes' { Invoke-Notes -Root $root -Out $Out }
     'whatsnew' { Invoke-WhatsNew -File $File }
+    'boards' { Invoke-Boards -Dir $Dir -Tag $Tag -Out $Out }
     'move' { Invoke-Move -Root $root -Sha $Sha -At $At }
     'pr-body' { Invoke-PrBody -Tag $Tag -Out $Out }
     'outcome' { Invoke-Outcome -Tag $Tag -Branch $Branch -Number $Number -Pushed ([bool]$Pushed) -Opened ([bool]$Opened) -Merged ([bool]$Merged) -Because $Because }
