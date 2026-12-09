@@ -755,6 +755,10 @@ server comes back. What the four lines say is a pure function of a struct
 
 ## The bench walk
 
+**A Heltec's.** A ThinkNode M7 has a cable, no panel and nothing read off one
+yet: [`field.md` §11](field.md#11-a-thinknode-m7-from-the-box) is that board's
+own walk, step by step, with the lines to copy back.
+
 1. Flash (README.md), open the port, see the banner and the prompt.
 2. `status`: an identity (64 hex characters), the radio parameters, `wifi off`,
    `no time`, `server not configured`, a heap figure.

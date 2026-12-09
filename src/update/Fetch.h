@@ -83,9 +83,12 @@ static const uint32_t kFileRequestsPerRange = 2;
 // a fetch up for ever.
 static const uint32_t kStandDownMs = 5000;
 
-// The manifest and its signature are the only two things read into RAM. Our manifest with two
-// boards and two files each is about 1.6 kB; four kilobytes is room for twice that and a bound
-// that is refused in a sentence rather than overrun.
+// The manifest and its signature are the only two things read into RAM. Our manifest is about
+// 800 bytes of its own and about 760 more a board, so the three boards of task p1.28-84 make one
+// of about **2.7 kB** (tests/fixtures/release/manifest.json, whose tag is four characters longer
+// than a release's). Four kilobytes is room for a fourth board and a bound that is refused in a
+// sentence rather than overrun; a FIFTH would not fit, and this number is what moves then - one
+// byte of internal RAM each, in a buffer that lives as long as a fetch does.
 static const size_t kMaxManifestBytes = 4096;
 static const size_t kMaxSignatureBytes = 160;
 

@@ -125,6 +125,24 @@ unknown**, waited for with the same twenty minutes as before.
 | `WHATSNEW.md` | this release's bullets and nothing else (below) |
 | `manifest.json`, `manifest.json.sig` | what a board and a catalogue read, and one signature over it (§5) |
 
+Two files a board, for **every board the release publishes** — three since task
+p1.28-84: `heltec_v3`, `heltec_v4` and `thinknode_m7`. Adding a board is five
+places and no more:
+
+- the `env:` matrix of [`ci.yml`](../.github/workflows/ci.yml) and the one of
+  [`release.yml`](../.github/workflows/release.yml);
+- `BOARDS` in [`build_release.py`](../tools/release/build_release.py), which is what
+  the manifest's images are made from;
+- a descriptor offset and a filler seed in
+  [`make_test_release.py`](../tools/release/make_test_release.py), and the fixture
+  release generated again ([`tests/fixtures/release`](../tests/fixtures/release));
+- the name a person reads it by, `$script:BoardLabels` in
+  [`release.ps1`](../tools/release.ps1).
+
+The script's self-test holds that last list against `BOARDS`, name for name and in
+order, and a release carrying a file for a board with no name there **stops before
+anything is published**.
+
 The release is created with its tag on `master`'s head, as **Latest**.
 
 ### The notes, on the page and as a file
@@ -138,7 +156,28 @@ The release's **page** is two halves:
 - **everything else** — the flashing table, the first-install and upgrade
   paragraphs, the console lines that set up WiFi, the token, the observer and the
   flood scope. That is *standing text*, it lives in `release.yml`, and a task
-  that changes what a person types edits it there.
+  that changes what a person types edits it there. The one part of it that is not
+  typed in the workflow is the **flashing table and the lines under it**, which
+  `tools/release.ps1 -Action boards` writes from the files the build really left
+  and from the two lists below; the workflow reads that file into the page.
+
+**Two lines are a board's and not a version's** (task p1.28-84), under the
+flashing table, for each board they are true of:
+
+- **a board nobody who releases this firmware has run** says so, in one line.
+  `$script:BoardsNobodyHasRun` in `tools/release.ps1` is the list, and **taking a
+  board off it is deleting one line** — which follows somebody's log from the
+  bench ([`field.md` §11](field.md#11-a-thinknode-m7-from-the-box) is the sheet
+  they work down), and is a reviewer's to do, not a task's. An empty list is the
+  ordinary state and prints nothing;
+- **what a board's image links that this repository's MIT licence does not
+  cover** — today the ThinkNode M7's Ethernet driver, which is
+  LGPL-3.0-or-later — named with the library's own commit, for the files of that
+  board and of no other. `$script:BoardLinks` is that list, and
+  [`README.md`](../README.md)'s *Licence* is the long form of it.
+
+Neither is in `WHATSNEW.md`: that file is **this release's news**, and both of
+these are standing facts about a board that hold until somebody changes them.
 
 `WHATSNEW.md` is the **first half alone**, as a file: the bullets, no heading, no
 version, and none of the standing text. It is there because a page on GitHub is
@@ -344,6 +383,7 @@ shell inside the workflow, so that it can be run twice and tested:
 .\tools\release.ps1 -SelfTest            # the whole of a release, against a scratch repository
 .\tools\release.ps1 -Action notes        # what this release's What's new would say, now
 .\tools\release.ps1 -Action whatsnew -File out\release\WHATSNEW.md   # and whether it holds its shape
+.\tools\release.ps1 -Action boards -Dir out\release -Tag v0.7.11      # the flashing table, from the files
 ```
 
 `-SelfTest` builds throwaway repositories in the temporary directory and walks
@@ -352,7 +392,11 @@ and the three trees that are not it — no tag at all, a tag that is another
 version's, the release's own pull request — each of the three refusals, a dry
 run that refuses nothing, two lines compiling in merge order, the shape of
 `WHATSNEW.md` — a line that is not a bullet, a file past the bound, markup
-beyond bold and code, a file that is not LF — the move after a release, the
-commit the `ci is green` gate reads, and how the step that files the notes ends
-— green with the pull request named, red for a branch that was not pushed or a
-pull request that was not opened. CI runs it in the native job.
+beyond bold and code, a file that is not LF — the flashing table and the two
+lines that are a board's own (§4: a row a board in the matrix's order, the
+M7's two lines, a board the release does not carry getting neither, a file for a
+board nobody named stopping the run, and the two lists held against
+`build_release.py`'s `BOARDS`) — the move after a release, the commit the
+`ci is green` gate reads, and how the step that files the notes ends — green
+with the pull request named, red for a branch that was not pushed or a pull
+request that was not opened. CI runs it in the native job.

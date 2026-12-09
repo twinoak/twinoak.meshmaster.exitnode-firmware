@@ -46,8 +46,10 @@ TAG = "v" + VERSION.split("+", 1)[0]
 
 APP_SIZE = 4096
 BOOTLOADER_SIZE = 1024
-DESCRIPTOR_AT = {"heltec_v3": 0x400, "heltec_v4": 0x200}
-SEED = {"heltec_v3": 3, "heltec_v4": 4}
+# A different offset and a different filler per board, so that nothing here passes by accident:
+# every stand-in image is distinct bytes and its descriptor is somewhere else inside it.
+DESCRIPTOR_AT = {"heltec_v3": 0x400, "heltec_v4": 0x200, "thinknode_m7": 0x600}
+SEED = {"heltec_v3": 3, "heltec_v4": 4, "thinknode_m7": 7}
 
 
 def filler(size, seed):

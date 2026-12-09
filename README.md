@@ -233,6 +233,35 @@ board that has been flashed once by either line above:
 esptool.py --chip esp32s3 --port COM5 --baud 921600 write_flash 0x10000 firmware.bin
 ```
 
+**A ThinkNode M7's first install.** The file is
+`meshmaster-agent-thinknode_m7-vX.Y.Z-merged.bin`, flashed exactly as a Heltec's
+merged image is: the web flasher at <https://meshcore.io>, **Custom firmware**,
+that file — or over USB with
+
+```bash
+esptool.py --chip esp32s3 --port COM7 --baud 921600 write_flash 0x0 meshmaster-agent-thinknode_m7-vX.Y.Z-merged.bin
+```
+
+`0x0` because it is the merged image, and `--baud 921600` because that is the
+speed [`boards/thinknode_m7.json`](boards/thinknode_m7.json) names. The board has
+8 MB of flash and takes the V3's partition table, so `app0` is at `0x10000` and
+the plain `.bin` upgrades it there like any other board's.
+
+Three things are **not** like a Heltec. **There is no panel**, so nothing is
+watched on the board itself: the serial console is the only thing it shows you
+(`status`' `log` line ends `oled none`, and `display.timeout` is not one of its
+keys). **Its Ethernet port is the link it prefers**, so a first install needs
+only its token typed — *Provisioning it*, below. And **which socket the console
+comes out of has not been read off a board**: the M7 has one USB-C socket, its
+USB identity is the ESP32-S3's own (`0x303A:0x1001`), that is the socket the
+flasher and `esptool` use, and this image builds `Serial` as **UART0** rather
+than as the USB CDC port — so whether the banner and the `>` prompt appear on
+that same socket at 115 200 baud is the **first question on the sheet**
+([`docs/field.md` §11](docs/field.md#11-a-thinknode-m7-from-the-box)), and not
+something this repository can answer yet. **Nobody who releases this firmware
+has run an M7**; the release's notes say so, and the sheet is what takes that
+line away again.
+
 A release publishes, per board, a **merged** image (bootloader + partition table
 + application, flashed at `0x0`) and the **application** image alone beside it,
 with `SHA256SUMS` and the one `esptool` line to use — and, once per release,

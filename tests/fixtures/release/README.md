@@ -27,6 +27,13 @@ what lets the test key sign it at all, by the same rule that lets it sign a dry
 run and refuses it a release. No board outside a test build trusts that key.
 
 [`test/test_release_reader`](../../../test/test_release_reader) is what reads it:
-the five checks of `FIRMWARE-MANIFEST.md` §5 pass for both boards, and every
-refusal the task asked for is derived in the test by changing a byte of what is
-here.
+the five checks of `FIRMWARE-MANIFEST.md` §5 pass for **every board the release
+publishes** — the two Heltecs and, since task p1.28-84, the ThinkNode M7 — and
+every refusal the task asked for is derived in the test by changing a byte of
+what is here.
+
+Adding a board is two lines: its environment in
+[`build_release.py`](../../../tools/release/build_release.py)'s `BOARDS`, and a
+descriptor offset and a filler seed of its own in
+[`make_test_release.py`](../../../tools/release/make_test_release.py) — then run
+the generator again. Nothing here is written by hand.
