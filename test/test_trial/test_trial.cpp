@@ -594,7 +594,7 @@ TEST_P(OneMissingCondition, IsARollbackThatTheOldImagesBootFinishes) {
   EXPECT_EQ(Ended::RolledBack, rec.ended);
   EXPECT_STREQ(kOldVersion, rec.from);
   EXPECT_STREQ(kNewVersion, rec.to);
-  static const char* const kWords[3] = {"no mesh", "no wifi", "no server"};
+  static const char* const kWords[3] = {"no mesh", "no link", "no server"};
   EXPECT_NE(std::string::npos, std::string(rec.why).find(kWords[missing])) << rec.why;
   EXPECT_EQ(std::vector<std::string>({"switching", "proving", "rolling-back", "restored"}), b.steps());
   EXPECT_NE(std::string::npos, b.lastNote().find(kOldVersion)) << b.lastNote();
@@ -1277,7 +1277,7 @@ TEST(TheWords, UpdateShowsTheTrialWhileThereIsOneAndTheEndingAfterwards) {
   b.updater.report(out);
   EXPECT_TRUE(out.holds("on trial, 8 min 30 s left")) << out.all;
   EXPECT_TRUE(out.holds("mesh yes")) << out.all;
-  EXPECT_TRUE(out.holds("wifi and clock not yet")) << out.all;
+  EXPECT_TRUE(out.holds("link and clock not yet")) << out.all;
   EXPECT_TRUE(out.holds("heartbeat not yet")) << out.all;
   EXPECT_TRUE(out.holds(kNewVersion)) << out.all;
   EXPECT_STREQ("on trial", b.updater.statusNote());
@@ -1305,7 +1305,7 @@ TEST(TheWords, UpdateSaysWhatARolledBackUpdateWasMissing) {
 
   Lines out;
   b.updater.report(out);
-  EXPECT_TRUE(out.holds("last      rolled back: no wifi")) << out.all;
+  EXPECT_TRUE(out.holds("last      rolled back: no link")) << out.all;
   EXPECT_TRUE(out.holds(kOldVersion)) << out.all;
   EXPECT_TRUE(out.holds(kNewVersion)) << out.all;
 }
@@ -1408,7 +1408,7 @@ TEST(TheWayBack, ATrialThatFailsEndsInTheImageTheCommandWasTypedIn) {
 
   b.boot(kOldVersion, 0, SlotState::Pending);
   ASSERT_EQ(BootFinding::TrialBegun, b.updater.atBoot());
-  b.conditions.mesh = true;  // no wifi, and the ten minutes go by
+  b.conditions.mesh = true;  // no link, and the ten minutes go by
   b.clock.advanceMs(kTrialMs);
   b.updater.step();
   EXPECT_EQ(1, b.slots.invalids) << "the bootloader then boots the other slot, which holds B";
@@ -1418,7 +1418,7 @@ TEST(TheWayBack, ATrialThatFailsEndsInTheImageTheCommandWasTypedIn) {
   EXPECT_EQ(BootFinding::RolledBack, b.updater.atBoot());
   const UpdateRecord& rec = b.record();
   EXPECT_EQ(Ended::RolledBack, rec.ended);
-  EXPECT_NE(std::string::npos, std::string(rec.why).find("no wifi")) << rec.why;
+  EXPECT_NE(std::string::npos, std::string(rec.why).find("no link")) << rec.why;
   EXPECT_STREQ(kNewVersion, rec.from) << "B is what the command was typed in, and B is what runs";
 }
 

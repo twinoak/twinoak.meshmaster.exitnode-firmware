@@ -328,7 +328,15 @@ posted yet, and the reboot log `reboots` prints
 
 Over the USB serial console — 115 200 baud, one command per line, a `>` prompt,
 [`docs/console.md`](docs/console.md) for every command and key — not over a
-captive portal. The token comes from the exit node's registration page on
+captive portal.
+
+**A board on a cable needs one thing typed: its token.** A ThinkNode M7 plugged
+into its Ethernet port takes an address by DHCP and uses the cable whenever it
+can, so `set wifi.ssid` and `set wifi.pass` are worth typing only as a fallback
+for when the cable cannot carry — and there is no key for the cable at all: no
+address, no name server, no preference. `status`' `cable` and `link` lines say
+what the port has and which link carries
+([`docs/console.md`](docs/console.md)). The token comes from the exit node's registration page on
 meshmaster.dk (`/exit-nodes/new`) and is kept in NVS; the server is
 `https://meshmaster.dk` unless `meshmaster.url` says otherwise (a staging
 installation, a test stack behind a certificate the board can verify). A board
@@ -800,7 +808,7 @@ reading.
   (`src/platform/BootChoice.cpp`), so the three conditions and nothing else
   decide. What happened is written down — the
   versions either side, the time, and a journal of every step — and survives
-  both restarts, so `update` can say *committed* or *rolled back: no wifi*
+  both restarts, so `update` can say *committed* or *rolled back: no link*
   afterwards (`src/update/Trial.h`, `test/test_trial`).
 - **An update is started by a person, on the server or at the console, and by
   nothing else.** A release existing starts nothing, and neither does a schedule
@@ -840,13 +848,14 @@ reading.
   say the least that was ever free, so the next one of these is read off a window
   rather than off a panic (`src/platform/LoopStack.h`, `test/test_loop_stack`).
 - **A board's address on the network is the chip's, and its name is its own.**
-  Nothing under `src/` or `lib/` sets a MAC: the station's address is the one
-  burnt into the chip's eFuse, which is why it survives a reflash, an
-  `erase confirm` and an update, and why a reservation in a router can be made
-  by it. A native test walks both trees for every call that would choose one
-  instead — `esp_base_mac_addr_set`, `esp_iface_mac_addr_set`,
-  `esp_wifi_set_mac`, `esp_netif_set_mac`, `ETH_CMD_S_MAC_ADDR`,
-  `setMacAddress` — and fails on any of them, planted files and all. The *name*
+  Nothing under `src/` or `lib/` sets a MAC: an interface's address is the one
+  burnt into the chip's eFuse — the station's as it stands, and the Ethernet
+  port's derived from it by the ESP-IDF — which is why both survive a reflash, an
+  `erase confirm` and an update, and why a reservation in a router can be made by
+  either. A native test walks both trees for every call **and field** that would
+  choose one instead — the ESP-IDF's five, the Arduino core's wrapper, and the
+  two the CH390 Ethernet library offers — and fails on any of them, planted files
+  and all. The *name*
   is the half a firmware may choose, and each board announces one of its own:
   `meshmaster-` and the last four hex digits of that address, handed over before
   the first `WiFi.mode(WIFI_STA)`, which at the pinned Arduino core is the one
@@ -891,3 +900,26 @@ MIT — [`LICENSE`](LICENSE), the one GitHub wrote when the repository was creat
 (holder: *twinoak*; twinoak/meshmaster.dk's says *Thomas Eg*, and both are the
 same person's). MeshCore is MIT too and is a dependency, not a fork: nothing of
 its tree is vendored here.
+
+**One image links a copyleft library.** The `thinknode_m7` image — and no other —
+links `liamcottle/ESP32-CH390` at commit `47b401f1`, the driver for that board's
+CH390 Ethernet chip and the one MeshCore's own ThinkNode M7 build uses. It is
+**LGPL-3.0-or-later** (its `README.md`, `LICENSE` and `NOTICE` at that commit; it
+is a port of Espressif's Apache-2.0 `esp-eth-drivers/ch390`, relicensed by its
+author, and Apache-2.0 permits that). The pin is one line in `platformio.ini`'s
+`[libs].ethernet` and is taken by `[env:thinknode_m7]` alone; no source of this
+repository is derived from it and no other board's image contains it.
+
+What the LGPL asks of somebody who hands that image to another person is that
+they can replace the library in it. **This repository and its build are that**:
+`platformio.ini` names the library, the commit and every flag the image is built
+with, `pio run -e thinknode_m7` reproduces the image on the toolchain the file
+pins, and the two files that use the library — `src/net/EthLink.h` and
+`src/net/EthLink.cpp` — are MIT like the rest of `src/`. Changing the line in
+`[libs].ethernet` to another commit, or to a fork, and building again is the whole
+of it. A release's `.bin` for that board carries the library statically linked;
+the release's page links this repository at the tag it was built from
+([`docs/release.md`](docs/release.md)).
+
+The two Heltec images contain no file of it: `src/net/EthLink.*` is compiled only
+under `MESHMASTER_ETH_CH390`, which `[env:thinknode_m7]` alone defines.

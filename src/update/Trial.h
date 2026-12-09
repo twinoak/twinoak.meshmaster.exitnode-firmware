@@ -82,8 +82,9 @@ namespace mm {
 namespace update {
 
 // How long a switched image has to show the three things, from its boot. **One constant**, and
-// the task's own figure: long enough for a cold WiFi join, an SNTP answer and a heartbeat on a
-// slow link, short enough that a board at a window with a bad image is back on the old one
+// the task's own figure: long enough for a cold WiFi join or a cable's DHCP exchange, an SNTP
+// answer and a heartbeat on a slow link, short enough that a board at a window with a bad image
+// is back on the old one
 // before anybody notices. tasks/phase-1.15/FOLLOWUPS.md carries it as a constant to settle.
 static const uint32_t kTrialMs = 10u * 60u * 1000u;
 

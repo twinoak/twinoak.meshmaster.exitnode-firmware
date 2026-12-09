@@ -60,6 +60,13 @@
 #include "net/Link.h"
 #include "net/MqttClient.h"
 #include "net/WifiLink.h"
+// The cable and the rule for which link carries, on a board that has a port and in no other
+// board's image (task p1.28-83): a Heltec includes neither header, so not a line of either is in
+// its translation units, let alone in its image.
+#ifdef MESHMASTER_ETH_CH390
+#include "net/EthLink.h"
+#include "net/LinkChoice.h"
+#endif
 #include "observer/Observer.h"
 #include "platform/LoopStack.h"
 #include "platform/BootChoice.h"
@@ -100,6 +107,15 @@ namespace {
 
 mm::SettingsStore settings;
 mm::WifiLink wifi;
+#ifdef MESHMASTER_ETH_CH390
+// The cable, on a board that has a port (task p1.28-83): one more link behind the same seam, and
+// `the_choice` is the rule for which of the two carries - the cable whenever it can, WiFi when it
+// cannot. Neither the object nor the rule is in another board's image: the define is
+// `[env:thinknode_m7]`'s alone.
+mm::EthLink eth;
+mm::LinkChoice the_choice;
+mm::LinkFacts the_facts;  // the last reading, for the `link` line of `status`
+#endif
 // The link that carries, and the only thing above the network that anything else here reads
 // (src/net/Link.h, task p1.28-82). One link on a Heltec, and `setup()` gives it that one; task
 // p1.28-83 gives it a cable beside it and the rule for which of the two carries.
@@ -490,6 +506,56 @@ mm::platform::LoopStack readLoopStack() {
   return s;
 }
 
+#ifdef MESHMASTER_ETH_CH390
+// ---- cable first, WiFi fallback (task p1.28-83) ----------------------------------------------
+//
+// The rule is src/net/LinkChoice.h and has no hardware in it; these two functions are the whole of
+// the board's half of it. `chooseTheLink()` runs every pass, after both links have been pumped:
+// it reads four facts, asks the rule whether WiFi should be running, starts or stops it, and then
+// hands `the_link` the one that carries. A change of carrier is one log line and - through
+// `CarryingLink::use` - one more connection to everything above: the kept TLS connection goes,
+// the clock asks the network again, the observer's sessions are told.
+
+// Which link carries, and what the rule is doing about it: the `link` line of `status` and the
+// text of the log line a change prints.
+void describeCarrier(char* out, size_t cap) {
+  const mm::Link* const carrying = the_link.carrying();
+  const mm::Carrier who = carrying == nullptr
+                              ? mm::Carrier::Nothing
+                              : (carrying == static_cast<const mm::Link*>(&eth) ? mm::Carrier::Cable : mm::Carrier::Wifi);
+  char note[128];
+  the_choice.describe(the_facts, millis(), note, sizeof note);
+  std::snprintf(out, cap, "%s carries (%lu connects, %lu drops); %s", mm::LinkChoice::carrierWord(who),
+                static_cast<unsigned long>(the_link.connects()), static_cast<unsigned long>(the_link.drops()), note);
+}
+
+void chooseTheLink() {
+  the_facts.cableSettled = eth.settled();
+  the_facts.cableLink = eth.linkUp();
+  the_facts.cableAddress = eth.hasAddress();
+  the_facts.wifiConfigured = wifi.configured();
+
+  const bool wifiWanted = the_choice.decide(the_facts, millis());
+  if (wifiWanted && !wifi.running()) {
+    wifi.start();
+  } else if (!wifiWanted && wifi.running()) {
+    wifi.stop();
+  }
+
+  // After the start or the stop, so that `wifi.up()` is what it is now and not what it was: the
+  // carrier is the interface that is up, never a guess about which one a packet took.
+  const mm::Carrier want = mm::LinkChoice::carrier(eth.up(), wifi.up());
+  mm::Link* const link = want == mm::Carrier::Cable   ? static_cast<mm::Link*>(&eth)
+                         : want == mm::Carrier::Wifi  ? static_cast<mm::Link*>(&wifi)
+                                                      : nullptr;
+  if (link == the_link.carrying()) return;
+  the_link.use(link);
+  char line[224];
+  describeCarrier(line, sizeof line);
+  LOG_I("link: %s", line);
+}
+#endif  // MESHMASTER_ETH_CH390
+
 void printStatus(Stream& out) {
   // Before anything else, and for as long as it is true: this board's table sector holds no table,
   // so a restart now is a board that needs a cable (task p1.16-63, deliverable 4).
@@ -535,8 +601,20 @@ void printStatus(Stream& out) {
     out.println("radio     init failed: no identity, nothing received");
   }
 
+  // A board with two links says both of them and which carries; a board with one says that one,
+  // under the `wifi` label it has always had, and prints exactly what it printed before task
+  // p1.28-83 (`docs/console.md`, *The `wifi` line of `status`*).
+#ifdef MESHMASTER_ETH_CH390
+  eth.describe(line, sizeof line);
+  out.printf("cable     %s\r\n", line);
+  wifi.describe(line, sizeof line);
+  out.printf("wifi      %s\r\n", line);
+  describeCarrier(line, sizeof line);
+  out.printf("link      %s\r\n", line);
+#else
   the_link.describe(line, sizeof line);
   out.printf("wifi      %s\r\n", line);
+#endif
   agentClock.describe(line, sizeof line);
   out.printf("time      %s\r\n", line);
   server.describe(line, sizeof line);
@@ -1297,8 +1375,20 @@ void setup() {
     }
   }
 
+#ifdef MESHMASTER_ETH_CH390
+  // Cable first (task p1.28-83): the fallback is down before it is ever started, so a board on a
+  // cable never joins a WiFi it does not need. `wifi.begin()` then records `wifi.ssid` and stops
+  // there, and the first pass of `chooseTheLink()` in `loop()` decides.
+  wifi.stop();
+#endif
   wifi.begin(settings);
-  the_link.use(&wifi);  // the one link a Heltec has; task p1.28-83 gives an M7 a second
+#ifdef MESHMASTER_ETH_CH390
+  // The cable, under the board's one name (src/net/Hostname.h): `wifi.begin()` read the station
+  // MAC the name is built from, so this is the same name on both links.
+  eth.begin(wifi.hostname());
+#else
+  the_link.use(&wifi);  // the one link a Heltec has; a board with a cable chooses in loop()
+#endif
   server.begin(settings, agentClock, the_link, meshmaster_agent_version());
   fillIdentity();
   // The runner and the loop on their three seams (agent/IMesh.h, IUplink.h, IPlatform.h):
@@ -1410,7 +1500,15 @@ void loop() {
   mm::healthTick();
   if (radio_ok) the_mesh.loop();
   rtc_clock.tick();
+#ifdef MESHMASTER_ETH_CH390
+  eth.loop();
+#endif
   wifi.loop();
+#ifdef MESHMASTER_ETH_CH390
+  // Cable first, WiFi fallback: both links have had their pass, so the rule can be asked and the
+  // one that carries handed over (src/net/LinkChoice.h, task p1.28-83).
+  chooseTheLink();
+#endif
   the_link.loop();  // the carrying link reads the link under it: the counts and the edge below
   agentClock.loop();
 
