@@ -45,8 +45,16 @@
 //   origin, origin_id as above                                                                       :4040, :4063
 //   model             the board's name, MainBoard::getManufacturerName()                             examples/simple_repeater/MyMesh.cpp:1232
 //   firmware_version  the firmware's version string                                                  :1229
+//                     **This firmware's own since task p1.28-85, not the observer firmware's**: the
+//                     MeshCore a stock build of the pin names itself, mm::meshcoreVersion() -
+//                     "v1.18.0-81dbae5" - because that is what the *Firmware* column on these maps
+//                     holds for every other observer, and this board's radio firmware is the one it
+//                     is built from. The agent's own line stays `status`'s and the boot's.
 //   radio             "%.6f,%.1f,%d,%d" of freq (MHz, a float), bw (kHz, a float), sf, cr            MQTTBridge.cpp:4061-4062
-//   client_version    "meshcore/" + firmware_version                                                 MQTTBridge.cpp:5117-5123
+//   client_version    "meshcore/" + firmware_version upstream.                                       MQTTBridge.cpp:5117-5123
+//                     **This firmware's own since task p1.28-85**: "meshmaster-agent/" + the agent's
+//                     version, which is `name/version` as every other client on these maps writes
+//                     one, because this firmware's client is the agent and not MeshCore.
 //   repeat            "on" | "off"; left out when null. Always "off" here                            MQTTPayloadBuilder.cpp:214-216; MQTTBridge.cpp:4104
 //   stats             left out entirely when nothing below is known                                  MQTTPayloadBuilder.cpp:218-254
 //     battery_mv, uptime_secs, packets_sent, packets_received, errors, queue_len (each when >= 0),
@@ -119,7 +127,7 @@ struct StatusFields {
   const char* origin = "";
   const char* originId = "";
   const char* model = "";
-  const char* firmwareVersion = "";
+  const char* firmwareVersion = "";  // mm::meshcoreVersion()
   const char* radio = "";          // formatRadio()
   const char* clientVersion = "";  // formatClientVersion()
   uint32_t atEpoch = 0;
@@ -202,8 +210,11 @@ void formatTimestamp(uint32_t epoch, uint32_t micros, char* out, size_t cap);
 // so 869.618 is written as a float writes it: 869.617981.
 void formatRadio(float freqMHz, float bwKHz, int sf, int cr, char* out, size_t cap);
 
-// "meshcore/<firmware_version>" (MQTTBridge.cpp:5117-5123).
-void formatClientVersion(const char* firmwareVersion, char* out, size_t cap);
+// "meshmaster-agent/<agentVersion>": the status message's client_version and the token's `client`
+// claim. This firmware's own text since task p1.28-85 and no longer the observer firmware's
+// "meshcore/<firmware_version>" (MQTTBridge.cpp:5117-5123), because the client here is the agent.
+// `agentVersion` is meshmaster_agent_version(), the release's "X.Y.Z+<sha7>".
+void formatClientVersion(const char* agentVersion, char* out, size_t cap);
 
 // RadioLibWrapper::packetScoreInt at the pin, for the host: the rebroadcast score in 0..1.
 float packetScore(float snr, int sf, int packetLen);

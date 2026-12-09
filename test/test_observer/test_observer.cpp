@@ -32,6 +32,7 @@
 #include "observer/Token.h"
 #include "observer/Topics.h"
 #include "settings/Keys.h"
+#include "version.h"
 
 #ifndef PROJECT_DIR
 #error "PROJECT_DIR must be defined; platformio.ini's [env:native] does it"
@@ -316,7 +317,7 @@ TEST_P(StatusFixture, TheFormatterWritesTheObserverFirmwaresBytes) {
   char radio[48];
   char client[128];
   formatRadio(std::stof(kv.at("freq")), std::stof(kv.at("bw")), std::stoi(kv.at("sf")), std::stoi(kv.at("cr")), radio, sizeof radio);
-  formatClientVersion(kv.at("firmwareVersion").c_str(), client, sizeof client);
+  formatClientVersion(kv.at("agentVersion").c_str(), client, sizeof client);
   StatusFields f;
   f.origin = kv.at("origin").c_str();
   f.originId = kv.at("originId").c_str();
@@ -433,6 +434,56 @@ TEST(Topics, ACustomTemplateSubstitutesTheThreePlaceholdersAndCopiesTheRest) {
   char tiny[12];
   EXPECT_FALSE(buildTopic("meshcore/{iata}/{device}/{type}", "AAR", "ABCD", MessageType::Status, tiny, sizeof tiny));
   EXPECT_FALSE(buildTopic("{iata}", "", "ABCD", MessageType::Status, out, sizeof out)) << "an empty result is no topic";
+}
+
+// ---- the two version strings ----------------------------------------------------------------
+
+// Task p1.28-85. On meshview.dk's observers page the *Firmware* column is the radio's firmware
+// and the *Client* column is a `name/version`; every other observer fills them that way. This
+// firmware is two things - the MeshCore it is built from, and the agent on top of it - so the
+// status message says the one in `firmware_version` and the other in `client_version`, and the
+// token's `client` claim is the second of them.
+
+TEST(Versions, TheFirmwareIsTheMeshCoreAStockBuildOfThePinNamesItself) {
+  char out[48];
+  // MeshCore's build.sh: "${FIRMWARE_VERSION}-${COMMIT_HASH}", the tag's version part and
+  // `git rev-parse --short HEAD`. companion-v1.18.0 at 81dbae59... is "v1.18.0-81dbae5".
+  mm::formatMeshcoreVersion("companion-v1.18.0", "81dbae592ffad40b4212bc0b37e82b38da08f4bc", out, sizeof out);
+  EXPECT_STREQ("v1.18.0-81dbae5", out);
+  mm::formatMeshcoreVersion("companion-v1.19.0", "f19733e4a1b2c3d4e5f60718293a4b5c6d7e8f90", out, sizeof out);
+  EXPECT_STREQ("v1.19.0-f19733e", out) << "a bump moves it and nobody types it";
+  // Seven of the pin and no more, and a tag that arrives without the prefix is carried whole.
+  mm::formatMeshcoreVersion("v1.18.0", "81dbae592ffad40b4212bc0b37e82b38da08f4bc", out, sizeof out);
+  EXPECT_STREQ("v1.18.0-81dbae5", out);
+  // Nothing crashes on a buffer that cannot hold it, or on the defines' own fallbacks.
+  char tiny[4];
+  mm::formatMeshcoreVersion("companion-v1.18.0", "81dbae5", tiny, sizeof tiny);
+  EXPECT_STREQ("v1.", tiny);
+  mm::formatMeshcoreVersion(nullptr, nullptr, out, sizeof out);
+  EXPECT_STREQ("-", out);
+}
+
+TEST(Versions, TheFirmwareFollowsTheTwoDefinesOfThePin) {
+  const std::string tag(mm::meshcoreTag());
+  const std::string pin(mm::meshcorePin());
+  ASSERT_GE(pin.size(), 7u);
+  const std::string bare = tag.compare(0, 10, "companion-") == 0 ? tag.substr(10) : tag;
+  EXPECT_EQ(bare + "-" + pin.substr(0, 7), std::string(mm::meshcoreVersion()))
+      << "platformio.ini's [meshcore] tag and pin, and nothing typed by hand";
+  // It is not the agent's line, which `status` and the boot still say.
+  EXPECT_STRNE(mm::firmwareString(), mm::meshcoreVersion());
+}
+
+TEST(Versions, TheClientIsTheAgentWrittenAsNameSlashVersion) {
+  char out[96];
+  formatClientVersion("0.7.10+542d862", out, sizeof out);
+  EXPECT_STREQ("meshmaster-agent/0.7.10+542d862", out) << "a slash, as every other client there writes it";
+  // The board's own: src/version.cpp's one string, which a release bakes in as "X.Y.Z+<sha7>".
+  formatClientVersion(meshmaster_agent_version(), out, sizeof out);
+  EXPECT_EQ(std::string("meshmaster-agent/") + meshmaster_agent_version(), std::string(out));
+  EXPECT_EQ(std::string::npos, std::string(out).find("meshcore/")) << "no longer the observer firmware's text";
+  formatClientVersion(nullptr, out, sizeof out);
+  EXPECT_STREQ("meshmaster-agent/", out);
 }
 
 // ---- the token ------------------------------------------------------------------------------

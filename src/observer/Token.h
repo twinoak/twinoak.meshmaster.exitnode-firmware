@@ -16,7 +16,9 @@
 //   username   "v1_<64 UPPERCASE HEX>" of the node's public key                 MQTTBridge.cpp:2961-2965
 //   password   the token                                                         MQTTBridge.cpp:2051-2052
 //   owner      mqtt.owner, uppercased before it is a claim                       MQTTBridge.cpp:2968-2975
-//   client     "meshcore/<firmware_version>", the status message's client_version   MQTTBridge.cpp:2977-2978
+//   client     the status message's client_version: "meshcore/<firmware_version>"  MQTTBridge.cpp:2977-2978
+//              upstream, and **this firmware's own "meshmaster-agent/<version>"**
+//              since task p1.28-85 (Dialect.h's formatClientVersion)
 //   email      mqtt.email when set                                               MQTTBridge.cpp:2979
 //   lifetime   the preset's, else 86400 s, minus a stagger per slot so two      MQTTConnectionPolicy.h:17,159-169;
 //              slots do not renew together: min(lifetime / 20, 300) * slot      MQTTBridge.cpp:2919-2927

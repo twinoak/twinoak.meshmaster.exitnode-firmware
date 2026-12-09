@@ -202,9 +202,9 @@ struct FixedStatus : public StatusSource {
     f.origin = "MeshMaster-TEST";
     f.originId = originId.c_str();
     f.model = "Heltec V3";
-    f.firmwareVersion = "meshmaster-agent 0.0.0-dev on MeshCore companion-v1.17.1";
+    f.firmwareVersion = "v1.18.0-81dbae5";
     f.radio = "869.617981,62.5,8,8";
-    f.clientVersion = "meshcore/meshmaster-agent 0.0.0-dev on MeshCore companion-v1.17.1";
+    f.clientVersion = "meshmaster-agent/0.7.10+542d862";
     f.atEpoch = g_epoch;
     f.uptimeSecs = static_cast<int>(g_millis / 1000);
     return mm::observer::formatStatus(f, out, cap);
@@ -324,7 +324,7 @@ struct Rig {
     settings.slot[1].preset = "none";
   }
 
-  void configure() { link.configure(settings, observerEnabled(settings, nullptr, 0), pubHex.c_str(), "meshcore/test"); }
+  void configure() { link.configure(settings, observerEnabled(settings, nullptr, 0), pubHex.c_str(), "meshmaster-agent/test"); }
 
   // Loop once, then move the clock.
   void tick(uint32_t ms = 0) {
@@ -596,7 +596,7 @@ TEST(Clock, NoClockNoTokenNoConnection) {
   EXPECT_NE(std::string::npos, json.find("\"aud\":\"mqtt.meshview.dk\""));
   EXPECT_NE(std::string::npos, json.find("\"owner\":\"0123456789ABCDEF"));
   EXPECT_NE(std::string::npos, json.find("\"email\":\"owner@example.dk\""));
-  EXPECT_NE(std::string::npos, json.find("\"client\":\"meshcore/test\""));
+  EXPECT_NE(std::string::npos, json.find("\"client\":\"meshmaster-agent/test\""));
 }
 
 TEST(Clock, TheTokenIsRenewedFiveMinutesBeforeItExpiresWithANewSession) {

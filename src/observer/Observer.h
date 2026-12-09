@@ -191,7 +191,7 @@ class Observer : public RxTap, public observer::StatusSource, public observer::A
   const char* model_ = "";
   char publicKeyHex_[observer::kPublicKeyHexLen + 1] = {0};
   char defaultOrigin_[16] = {0};  // "MeshMaster-" + the first four of the key
-  char clientVersion_[96] = {0};  // "meshcore/<firmware>", the token's `client` claim and the status message's client_version
+  char clientVersion_[96] = {0};  // "meshmaster-agent/<version>" (task p1.28-85), the token's `client` claim and the status message's client_version
 
   // The settings, as the store holds them (sizes: Keys.cpp's maxLen + 1).
   char iata_[4] = {0};
