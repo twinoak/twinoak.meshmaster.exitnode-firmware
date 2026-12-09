@@ -22,6 +22,13 @@ namespace mm {
 // 10 here, the final output will be 22 dbm". So the V4 environment defines this as 10 and a
 // board out of the box is legal on both. The *range* is the same on both - MeshCore's own
 // -9..MAX_LORA_TX_POWER, and MAX_LORA_TX_POWER is 22 for each - so only the fallback moves.
+//
+// The ThinkNode M7 (task p1.28-81) therefore defines nothing: upstream's `[ThinkNode_M7]` says
+// `LORA_TX_POWER=22`, which is the 22 below, and its LR1110 drives the antenna with no PA of its
+// own. The range is right for that chip as well: RadioLib's LR1110::checkOutputPower takes
+// -9..22 for the high-power PA and -17..14 for the low-power one, and it picks the high one
+// above 14 dBm (RadioLib 7.8.0, src/modules/LR11x0/LR1110.cpp:110-145), so every value -9..22
+// this console takes is a value that chip accepts.
 #ifndef MESHMASTER_TX_DBM_DEFAULT
 #define MESHMASTER_TX_DBM_DEFAULT "22"
 #endif
@@ -32,66 +39,69 @@ namespace mm {
 // The ranges are MeshCore's own (examples/companion_radio/MyMesh.cpp, begin(): 150..2500 MHz,
 // 7.8..500 kHz, SF 5..12, CR 5..8, -9..MAX_LORA_TX_POWER dBm, which is 22 on the Heltec V3).
 const KeyDef kKeys[kKeyCount] = {
-    {"wifi.ssid", "wifi_ssid", ValueKind::Text, nullptr, 0, 0, 1, 32, "the network to join", KeyClass::Console},
-    {"wifi.pass", "wifi_pass", ValueKind::Secret, nullptr, 0, 0, 8, 63, "its WPA passphrase, 8..63 characters; never printed", KeyClass::Console},
-    {"meshmaster.url", "mm_url", ValueKind::Url, "https://meshmaster.dk", 0, 0, 9, kMaxValueLen, "the server; https:// required; unset means https://meshmaster.dk", KeyClass::Console},
-    {"meshmaster.token", "mm_token", ValueKind::Token, nullptr, 0, 0, 12, kMaxValueLen, "the agent token from /exit-nodes/new; never printed", KeyClass::Console},
-    {"radio.freq", "radio_freq", ValueKind::Float, "869.618", 150.0f, 2500.0f, 0, 0, "MHz", KeyClass::Server},
-    {"radio.bw", "radio_bw", ValueKind::Float, "62.5", 7.8f, 500.0f, 0, 0, "kHz", KeyClass::Server},
-    {"radio.sf", "radio_sf", ValueKind::Int, "8", 5, 12, 0, 0, "spreading factor, 5..12", KeyClass::Server},
-    {"radio.cr", "radio_cr", ValueKind::Int, "8", 5, 8, 0, 0, "coding rate, 5..8", KeyClass::Server},
-    {"radio.tx", "radio_tx", ValueKind::Int, MESHMASTER_TX_DBM_DEFAULT, -9, 22, 0, 0, "transmit power in dBm, -9..22", KeyClass::Server},
+    {"wifi.ssid", "wifi_ssid", ValueKind::Text, nullptr, 0, 0, 1, 32, "the network to join", KeyClass::Console, KeyNeeds::Nothing},
+    {"wifi.pass", "wifi_pass", ValueKind::Secret, nullptr, 0, 0, 8, 63, "its WPA passphrase, 8..63 characters; never printed", KeyClass::Console, KeyNeeds::Nothing},
+    {"meshmaster.url", "mm_url", ValueKind::Url, "https://meshmaster.dk", 0, 0, 9, kMaxValueLen, "the server; https:// required; unset means https://meshmaster.dk", KeyClass::Console, KeyNeeds::Nothing},
+    {"meshmaster.token", "mm_token", ValueKind::Token, nullptr, 0, 0, 12, kMaxValueLen, "the agent token from /exit-nodes/new; never printed", KeyClass::Console, KeyNeeds::Nothing},
+    {"radio.freq", "radio_freq", ValueKind::Float, "869.618", 150.0f, 2500.0f, 0, 0, "MHz", KeyClass::Server, KeyNeeds::Nothing},
+    {"radio.bw", "radio_bw", ValueKind::Float, "62.5", 7.8f, 500.0f, 0, 0, "kHz", KeyClass::Server, KeyNeeds::Nothing},
+    {"radio.sf", "radio_sf", ValueKind::Int, "8", 5, 12, 0, 0, "spreading factor, 5..12", KeyClass::Server, KeyNeeds::Nothing},
+    {"radio.cr", "radio_cr", ValueKind::Int, "8", 5, 8, 0, 0, "coding rate, 5..8", KeyClass::Server, KeyNeeds::Nothing},
+    {"radio.tx", "radio_tx", ValueKind::Int, MESHMASTER_TX_DBM_DEFAULT, -9, 22, 0, 0, "transmit power in dBm, -9..22", KeyClass::Server, KeyNeeds::Nothing},
     // How often MeshCore's dispatcher puts the radio's receiver back (task p1.18-66,
     // src/mesh/Receiver.h). The name is the repeaters' own for the same setting, the four seconds
     // are what the standard profile gives them, and the fallback below is the number
     // kAgcResetDefaultSeconds names - test/test_console_parser holds the two together.
     {"agc.reset.interval", "agc_reset_int", ValueKind::Int, "4", kAgcResetMinSeconds, kAgcResetMaxSeconds, 0, 0,
-     "seconds between resets of the radio's receiver, 0..3600; 0 never resets it", KeyClass::Server},
-    {"log.level", "log_level", ValueKind::Level, "info", 0, 0, 0, 0, "error | warn | info | debug", KeyClass::Server},
-    {"log.frames", "log_frames", ValueKind::OnOff, "off", 0, 0, 0, 0, "on | off: one line per received frame, header only, never the payload", KeyClass::Server},
-    {"display.timeout", "disp_timeout", ValueKind::Int, "0", 0, 86400, 0, 0, "seconds the OLED stays lit after a button press, 0..86400; 0 never turns it off, 300 is what this firmware did before", KeyClass::Server},
+     "seconds between resets of the radio's receiver, 0..3600; 0 never resets it", KeyClass::Server, KeyNeeds::Nothing},
+    {"log.level", "log_level", ValueKind::Level, "info", 0, 0, 0, 0, "error | warn | info | debug", KeyClass::Server, KeyNeeds::Nothing},
+    {"log.frames", "log_frames", ValueKind::OnOff, "off", 0, 0, 0, 0, "on | off: one line per received frame, header only, never the payload", KeyClass::Server, KeyNeeds::Nothing},
+    // The one row that names a piece of hardware (task p1.28-81): a board with no panel has no
+    // such key, in `get`, in `help`, in the report and in `set` alike. `keyOnThisBoard` below is
+    // the whole of that rule and src/observer/Board.h is what answers it.
+    {"display.timeout", "disp_timeout", ValueKind::Int, "0", 0, 86400, 0, 0, "seconds the OLED stays lit after a button press, 0..86400; 0 never turns it off, 300 is what this firmware did before", KeyClass::Server, KeyNeeds::Panel},
     // The flood scope (task p1.8-32; meshmaster.dk's D-47). The default is the Danish standard's
     // region, which every repeater that follows it holds with flood allowed; `*` is what an
     // installation outside that standard sets. A leading `#` is accepted and dropped
     // (normalizeValue), because that is how MeshCore writes a hashtag region's name.
-    {"flood.scope", "flood_scope", ValueKind::Region, "dk", 0, 0, 1, kRegionNameCap, "the region every flood carries: a region name (dk, dk-aarhus) or * for no scope at all", KeyClass::Server},
-    {"flood.unscoped", "flood_unscop", ValueKind::Retry, "retry", 0, 0, 0, 0, "retry | never: whether the second flood of a transaction drops the scope, while unscoped floods are still forwarded", KeyClass::Server},
+    {"flood.scope", "flood_scope", ValueKind::Region, "dk", 0, 0, 1, kRegionNameCap, "the region every flood carries: a region name (dk, dk-aarhus) or * for no scope at all", KeyClass::Server, KeyNeeds::Nothing},
+    {"flood.unscoped", "flood_unscop", ValueKind::Retry, "retry", 0, 0, 0, 0, "retry | never: whether the second flood of a transaction drops the scope, while unscoped floods are still forwarded", KeyClass::Server, KeyNeeds::Nothing},
     // The node's own position (task p1.24-76). The names are the observer firmware's and
     // MeshCore's own CLI's; the ranges are the degrees of a latitude and a longitude. Kept as
     // whole microdegrees, which is what an advert carries (src/observer/Advert.h), and printed
     // back with its six decimals. Unset by default, and an exit node with either one unset
     // publishes no advert at all.
     {"lat", "lat", ValueKind::Degrees, nullptr, -90.0f, 90.0f, 0, 0,
-     "the node's latitude in degrees, -90..90, to six decimals; with lon it is published in the node's advert to its brokers", KeyClass::Server},
+     "the node's latitude in degrees, -90..90, to six decimals; with lon it is published in the node's advert to its brokers", KeyClass::Server, KeyNeeds::Nothing},
     {"lon", "lon", ValueKind::Degrees, nullptr, -180.0f, 180.0f, 0, 0,
-     "the node's longitude in degrees, -180..180, to six decimals; with lat it is published in the node's advert to its brokers", KeyClass::Server},
+     "the node's longitude in degrees, -180..180, to six decimals; with lat it is published in the node's advert to its brokers", KeyClass::Server, KeyNeeds::Nothing},
     // The observer (task p1.7-26, src/observer/): the names are the observer firmware's, the sizes
     // its MQTTPrefs buffers' (MQTTPrefsStorage.h:68-95 at d664d89d: origin 32, iata 8, owner 65,
     // email 64, host 64, username 32, password 64, topic 96, audience 64), less one for the NUL.
     // mqtt.origin falls back to "MeshMaster-" and the key's first four characters, which the
     // table cannot say because it depends on the identity (src/observer/Observer.cpp).
-    {"mqtt.origin", "mqtt_origin", ValueKind::Text, nullptr, 0, 0, 1, 31, "the observer's name in what it publishes; unset is MeshMaster-<first four of the key>", KeyClass::Server},
-    {"mqtt.iata", "mqtt_iata", ValueKind::Iata, nullptr, 0, 0, 3, 3, "three letters, the region the brokers file this node under: AAL, AAR, BLL, ODE, CPH or RNN in Denmark", KeyClass::Server},
-    {"mqtt.owner", "mqtt_owner", ValueKind::Hex64, nullptr, 0, 0, 64, 64, "the owner's public key, 64 hex digits, named in the sign-in token", KeyClass::Server},
-    {"mqtt.email", "mqtt_email", ValueKind::Email, nullptr, 0, 0, 3, 63, "the owner's email, named in the sign-in token", KeyClass::Server},
+    {"mqtt.origin", "mqtt_origin", ValueKind::Text, nullptr, 0, 0, 1, 31, "the observer's name in what it publishes; unset is MeshMaster-<first four of the key>", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt.iata", "mqtt_iata", ValueKind::Iata, nullptr, 0, 0, 3, 3, "three letters, the region the brokers file this node under: AAL, AAR, BLL, ODE, CPH or RNN in Denmark", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt.owner", "mqtt_owner", ValueKind::Hex64, nullptr, 0, 0, 64, 64, "the owner's public key, 64 hex digits, named in the sign-in token", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt.email", "mqtt_email", ValueKind::Email, nullptr, 0, 0, 3, 63, "the owner's email, named in the sign-in token", KeyClass::Server, KeyNeeds::Nothing},
     // The neighbour report (task p1.8-33, src/observer/Neighbours.h), under the observer firmware's
     // two names (MQTT_IMPLEMENTATION.md, "CLI Commands": mqtt.neighbors off by default there,
     // mqtt.neighbors.interval 12..336 hours, default 24). On by default here: an exit node's
     // observer is already opt-in slot by slot, and the report is why one is on.
-    {"mqtt.neighbors", "mqtt_nbrs", ValueKind::OnOff, "on", 0, 0, 0, 0, "on | off: the repeaters heard at zero hops and their scopes, published every mqtt.neighbors.interval hours", KeyClass::Server},
-    {"mqtt.neighbors.interval", "mqtt_nbrs_h", ValueKind::Int, "24", 12, 336, 0, 0, "hours between neighbour reports, 12..336", KeyClass::Server},
-    {"mqtt1.preset", "mqtt1_preset", ValueKind::Preset, "none", 0, 0, 4, 10, "none | meshview | meshmapper | custom (get mqtt.presets)", KeyClass::Server},
-    {"mqtt1.server", "mqtt1_server", ValueKind::BrokerUrl, nullptr, 0, 0, 9, 63, "custom: wss://host:port/path or mqtts://host:port", KeyClass::Server},
-    {"mqtt1.audience", "mqtt1_audience", ValueKind::Host, nullptr, 0, 0, 1, 63, "custom: the broker's name in the token; set means token sign-in", KeyClass::Server},
-    {"mqtt1.topic", "mqtt1_topic", ValueKind::Topic, nullptr, 0, 0, 1, 95, "custom: a template with {iata} {device} {type}; unset is meshcore/{iata}/{device}/{type}", KeyClass::Server},
-    {"mqtt1.username", "mqtt1_user", ValueKind::Text, nullptr, 0, 0, 1, 31, "custom: for a broker that wants a username instead of a token", KeyClass::Server},
-    {"mqtt1.password", "mqtt1_pass", ValueKind::Secret, nullptr, 0, 0, 1, 63, "custom: its password; never printed", KeyClass::Secret},
-    {"mqtt2.preset", "mqtt2_preset", ValueKind::Preset, "none", 0, 0, 4, 10, "the second slot, as mqtt1.preset", KeyClass::Server},
-    {"mqtt2.server", "mqtt2_server", ValueKind::BrokerUrl, nullptr, 0, 0, 9, 63, "as mqtt1.server", KeyClass::Server},
-    {"mqtt2.audience", "mqtt2_audience", ValueKind::Host, nullptr, 0, 0, 1, 63, "as mqtt1.audience", KeyClass::Server},
-    {"mqtt2.topic", "mqtt2_topic", ValueKind::Topic, nullptr, 0, 0, 1, 95, "as mqtt1.topic", KeyClass::Server},
-    {"mqtt2.username", "mqtt2_user", ValueKind::Text, nullptr, 0, 0, 1, 31, "as mqtt1.username", KeyClass::Server},
-    {"mqtt2.password", "mqtt2_pass", ValueKind::Secret, nullptr, 0, 0, 1, 63, "as mqtt1.password; never printed", KeyClass::Secret},
+    {"mqtt.neighbors", "mqtt_nbrs", ValueKind::OnOff, "on", 0, 0, 0, 0, "on | off: the repeaters heard at zero hops and their scopes, published every mqtt.neighbors.interval hours", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt.neighbors.interval", "mqtt_nbrs_h", ValueKind::Int, "24", 12, 336, 0, 0, "hours between neighbour reports, 12..336", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt1.preset", "mqtt1_preset", ValueKind::Preset, "none", 0, 0, 4, 10, "none | meshview | meshmapper | custom (get mqtt.presets)", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt1.server", "mqtt1_server", ValueKind::BrokerUrl, nullptr, 0, 0, 9, 63, "custom: wss://host:port/path or mqtts://host:port", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt1.audience", "mqtt1_audience", ValueKind::Host, nullptr, 0, 0, 1, 63, "custom: the broker's name in the token; set means token sign-in", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt1.topic", "mqtt1_topic", ValueKind::Topic, nullptr, 0, 0, 1, 95, "custom: a template with {iata} {device} {type}; unset is meshcore/{iata}/{device}/{type}", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt1.username", "mqtt1_user", ValueKind::Text, nullptr, 0, 0, 1, 31, "custom: for a broker that wants a username instead of a token", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt1.password", "mqtt1_pass", ValueKind::Secret, nullptr, 0, 0, 1, 63, "custom: its password; never printed", KeyClass::Secret, KeyNeeds::Nothing},
+    {"mqtt2.preset", "mqtt2_preset", ValueKind::Preset, "none", 0, 0, 4, 10, "the second slot, as mqtt1.preset", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt2.server", "mqtt2_server", ValueKind::BrokerUrl, nullptr, 0, 0, 9, 63, "as mqtt1.server", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt2.audience", "mqtt2_audience", ValueKind::Host, nullptr, 0, 0, 1, 63, "as mqtt1.audience", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt2.topic", "mqtt2_topic", ValueKind::Topic, nullptr, 0, 0, 1, 95, "as mqtt1.topic", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt2.username", "mqtt2_user", ValueKind::Text, nullptr, 0, 0, 1, 31, "as mqtt1.username", KeyClass::Server, KeyNeeds::Nothing},
+    {"mqtt2.password", "mqtt2_pass", ValueKind::Secret, nullptr, 0, 0, 1, 63, "as mqtt1.password; never printed", KeyClass::Secret, KeyNeeds::Nothing},
 };
 
 const KeyDef* findKey(const char* name) {
@@ -122,6 +132,25 @@ const char* explainKey(const char* name) {
 }
 
 bool isSecret(const KeyDef& key) { return key.kind == ValueKind::Secret || key.kind == ValueKind::Token; }
+
+// ---- a key this board does not have (task p1.28-81) -------------------------------------------
+
+bool keyOnThisBoard(const KeyDef& key) {
+  switch (key.needs) {
+    case KeyNeeds::Panel:
+      return observer::boardProfile().panel;
+    case KeyNeeds::Nothing:
+      break;
+  }
+  return true;
+}
+
+const char* keyAbsentReason(const KeyDef& key) {
+  if (keyOnThisBoard(key)) return nullptr;
+  // One phrase, said the same way wherever the key is asked for: the console's refusal of a
+  // `set` or a `get`, and the refusal of an ask from meshmaster.dk that names it.
+  return "this board has no display panel";
+}
 
 // ---- what the server is told, and what it may set (task p1.25-78) ----------------------------
 
@@ -219,10 +248,17 @@ const char* reportedValue(const KeyDef& key, const char* stored) {
   return stored;
 }
 
+// A key the report carries: reported by its class, and on this board at all (task p1.28-81).
+// The server may set only a key the board reported, so a board with no panel leaving
+// `display.timeout` out here is the whole of why it is never asked for one.
+namespace {
+bool inTheReport(const KeyDef& key) { return isReported(key) && keyOnThisBoard(key); }
+}  // namespace
+
 int reportedKeyCount() {
   int n = 0;
   for (const KeyDef& k : kKeys) {
-    if (isReported(k)) n++;
+    if (inTheReport(k)) n++;
   }
   return n;
 }
@@ -231,7 +267,7 @@ const KeyDef* reportedKeyAt(int i) {
   if (i < 0) return nullptr;
   int n = 0;
   for (const KeyDef& k : kKeys) {
-    if (!isReported(k)) continue;
+    if (!inTheReport(k)) continue;
     if (n == i) return &k;
     n++;
   }
@@ -303,6 +339,15 @@ bool validateValue(const KeyDef& key, const char* value, char* err, size_t errCa
   if (value == nullptr) value = "";
   const size_t len = std::strlen(value);
   char msg[160];
+
+  // Before the value is looked at: a key this board does not have takes no value at all
+  // (task p1.28-81). One sentence, and the same one the console says to a `get` and the ask from
+  // meshmaster.dk gets back.
+  if (const char* absent = keyAbsentReason(key)) {
+    std::snprintf(msg, sizeof msg, "%s: %s", key.name, absent);
+    say(err, errCap, msg);
+    return false;
+  }
 
   if (len > kMaxValueLen) {
     std::snprintf(msg, sizeof msg, "%s: longer than %u characters", key.name, static_cast<unsigned>(kMaxValueLen));

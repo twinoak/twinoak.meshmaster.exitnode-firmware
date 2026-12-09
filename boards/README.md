@@ -2,22 +2,23 @@
 
 PlatformIO reads `boards_dir` (this directory, by default) **before** it clones
 a dependency, so a board definition that lives inside MeshCore's package is not
-one a consumer of that package can point `board =` at. There is exactly one
-such board here, copied from the pin and unedited — line for line, with this
-repository's LF endings, which `.gitattributes` gives every text file:
+one a consumer of that package can point `board =` at. There are exactly two
+such boards here, each copied from the pin and unedited — line for line, with
+this repository's LF endings, which `.gitattributes` gives every text file:
 
 | File | Copied from | At |
 |---|---|---|
 | `heltec_v4.json` | `boards/heltec_v4.json` in [MeshCore](https://github.com/meshcore-dev/MeshCore) | the commit `[meshcore].pin` names in `platformio.ini` (`companion-v1.18.0`, `81dbae59`) |
+| `thinknode_m7.json` | `boards/thinknode_m7.json` in the same tree (task p1.28-81) | the same commit |
 
-Nothing here is edited: a difference between this file and the pinned package's
-is a bug, not a feature, and a pin bump re-copies it
+Nothing here is edited: a difference between one of these files and the pinned
+package's is a bug, not a feature, and a pin bump re-copies it
 ([`docs/upstream.md`](../docs/upstream.md), which lists this directory among
-the places a bump re-reads). The Heltec V3 needs no such file — its board is
+the places a bump re-reads). The Heltec V3 needs none — its board is
 PlatformIO's own `esp32-s3-devkitc-1`, which is what MeshCore's own V3 variant
 uses too.
 
-The Arduino *variant* the V4's definition names (`"variant": "heltec_v4"`, the
+The Arduino *variant* a definition names (`"variant": "heltec_v4"`, the
 directory `pins_arduino.h` lives in) is **not** copied: it is reached with
 `-I ${meshcore.dir}/variants/heltec_v4` in the environment's `build_flags`,
 which is how MeshCore reaches its own, and the variant's sources are compiled
@@ -25,14 +26,33 @@ into the MeshCore library by `MC_VARIANT=heltec_v4` (upstream's
 `build_as_lib.py`). So the one thing vendored is the one thing that cannot be
 referenced.
 
+**The M7's two names do not match.** `thinknode_m7.json` says
+`"variant": "ELECROW-ThinkNode-M7"` and its `pins_arduino.h` is in
+`variants/thinknode_m7`, so the directory cannot be found from the definition
+alone. Since pile 1.9 the Arduino core is compiled as an ESP-IDF component and
+is handed that header by `tools/pio/arduino_component.py`, which therefore looks
+for it under `MC_VARIANT` as well as under the definition's `variant` — without
+it the M7's core would compile with the ESP-IDF's own `esp32s3` pins, where
+`SDA` and `SCL` are two of the radio's SPI lines and `ESP32Board::begin()`'s
+bare `Wire.begin()` would drive them. The file is upstream's and stays unedited;
+the looking is ours.
+
 ## `partitions/` — the two tables, and why they exist
 
-`meshmaster_8MB.csv` (the V3) and `meshmaster_16MB.csv` (the V4) are the
+`meshmaster_8MB.csv` (the V3 and the ThinkNode M7, which have 8 MB of flash
+each) and `meshmaster_16MB.csv` (the V4) are the
 framework's `default_8MB.csv` and `default_16MB.csv` with **two changes: `nvs`
 is above the application**, at the offset `app1` had, and **`app1` is back
 lower down**, in the region that move left unallocated. `platformio.ini` names
 them per environment (`board_build.partitions`); the board definitions above
 are not edited for it.
+
+**Which pair a build carries as bytes is the table's flash size and not the
+board.** Every board environment passes `-D MESHMASTER_PARTITION_TABLE_MB`
+beside its `board_build.partitions`, `src/platform/TableBytes.h` picks by that,
+and `tools/check-partitions.py` holds the two against each other on every build
+— so a third board of the V3's flash size needed no line in that header
+(task p1.28-81).
 
 Beside each of them is the table that board holds **today**:
 `meshmaster_8MB_one_slot.csv` and `meshmaster_16MB_one_slot.csv`, which are the

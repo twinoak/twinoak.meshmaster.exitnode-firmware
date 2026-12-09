@@ -8,6 +8,11 @@ platformio.local.ini
 # sdkconfig.defaults (task p1.9-36); and what its component manager would write if it ever ran
 sdkconfig.*
 !sdkconfig.defaults
+# And the committed extras: a board whose module needs one ESP-IDF key of its own names a second
+# defaults file beside that one, applied after it for that environment alone (task p1.28-81,
+# CMakeLists.txt, tools/check-sdkconfig.py). sdkconfig.<env> above is the *generated* file and
+# stays ignored; sdkconfig.<env>.defaults is a source file.
+!sdkconfig.*.defaults
 dependencies.lock
 managed_components/
 

@@ -29,6 +29,7 @@
 
 #include "../support/FakePlatform.h"
 #include "console/Parser.h"
+#include "observer/Board.h"
 #include "settings/Keys.h"
 #include "settings/Reported.h"
 
@@ -607,6 +608,55 @@ TEST(AnAsk, NamingAKeyThisBoardDoesNotHaveIsRefusedAndStoresNothing) {
   const std::string result = resultBytes(b, id);
   EXPECT_TRUE(holds(result, "\"key\":\"wake.interval\"")) << result;
   EXPECT_TRUE(holds(result, "no such key")) << result;
+}
+
+// A key this board does not have because of the board it is (task p1.28-81): `display.timeout`
+// on a board with no panel. It is left out of the report, so the server is never told of it -
+// which is the whole of why it can never be asked for, since meshmaster.dk may set only a key
+// the board reported (its D-56) - and an ask that names one all the same is refused by name,
+// whether it carries a value or would unset it. Every other key is reported as before.
+TEST(TheReport, ABoardWithNoPanelDoesNotReportDisplayTimeoutAndRefusesAnAskForIt) {
+  const int withPanel = mm::reportedKeyCount();
+  {
+    Board b;
+    b.begin();
+    wantsAReport(b);
+    EXPECT_TRUE(holds(reportBytes(b), "\"key\":\"display.timeout\"")) << "a Heltec reports it, as before";
+  }
+
+  mm::observer::useBoardProfile(&mm::observer::kThinkNodeM7);
+  EXPECT_EQ(withPanel - 1, mm::reportedKeyCount()) << "one key fewer, and only one";
+  for (int i = 0; i < mm::reportedKeyCount(); i++) {
+    const KeyDef* key = mm::reportedKeyAt(i);
+    ASSERT_NE(nullptr, key);
+    EXPECT_STRNE("display.timeout", key->name);
+  }
+  {
+    Board b;
+    b.begin();
+    b.store.values["display.timeout"] = "600";  // a value NVS kept from before this board had none
+    wantsAReport(b);
+    const std::string report = reportBytes(b);
+    EXPECT_FALSE(holds(report, "display.timeout")) << report;
+    EXPECT_TRUE(holds(report, "\"key\":\"log.level\"")) << "every other key is reported as before";
+
+    askFor(b, 81, {{"display.timeout", "600"}});
+    b.reported.step();
+    long long id = 0;
+    std::string result = resultBytes(b, id);
+    EXPECT_EQ(81, id);
+    EXPECT_TRUE(holds(result, "\"outcome\":\"refused\"")) << result;
+    EXPECT_TRUE(holds(result, "display.timeout: this board has no display panel")) << result;
+
+    askFor(b, 82, {{"display.timeout", nullptr}});
+    b.reported.step();
+    result = resultBytes(b, id);
+    EXPECT_EQ(82, id);
+    EXPECT_TRUE(holds(result, "this board has no display panel")) << "an ask that would unset it, too: " << result;
+    EXPECT_EQ("600", b.held("display.timeout")) << "and nothing of the store moved";
+  }
+  mm::observer::useBoardProfile(nullptr);
+  EXPECT_EQ(withPanel, mm::reportedKeyCount());
 }
 
 TEST(AnAsk, OfTheThreeRadioKeysPutsThemInForceTogether) {

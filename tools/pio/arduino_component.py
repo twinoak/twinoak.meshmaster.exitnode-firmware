@@ -20,6 +20,22 @@
 #                                     both compiles as an -iquote, which a quoted #include searches
 #                                     before any -I.
 #
+#                                     **The directory is not always the board file's `variant`.**
+#                                     boards/thinknode_m7.json says "ELECROW-ThinkNode-M7" and the
+#                                     header is in variants/thinknode_m7, so MC_VARIANT - which is
+#                                     the name build_as_lib.py compiles the variant by, and
+#                                     therefore the name that cannot be wrong - is tried as well
+#                                     (task p1.28-81). Without it that board's core would compile
+#                                     with its own esp32s3 pins, where SDA and SCL are two of the
+#                                     radio's SPI lines, and ESP32Board::begin()'s bare
+#                                     `Wire.begin()` would drive them.
+#
+#   the board's own sdkconfig keys     sdkconfig.<env>.defaults, when the environment has one: the
+#                                     ESP-IDF reads it after sdkconfig.defaults, for that board
+#                                     alone, and CMakeLists.txt is where the pair becomes
+#                                     SDKCONFIG_DEFAULTS. The M7's octal PSRAM is the one key
+#                                     there is (task p1.28-81).
+#
 # And the include order of the project's own sources. The Arduino-only build searched the
 # libraries' include directories before the framework's (the dependency finder prepends them);
 # the component build prepends the ESP-IDF's 170-odd directories first and appends the
@@ -40,11 +56,13 @@
 # And one thing of the ESP-IDF's: sdkconfig.<env>, the generated configuration, is seeded from
 # sdkconfig.defaults only when it does not exist - an existing one wins over the defaults - so a
 # change to the committed defaults would not reach a working tree that had built before. The
-# generated file is deleted here when the defaults are newer, and the build regenerates it.
+# generated file is deleted here when either committed defaults file is newer, and the build
+# regenerates it.
 #
 # docs/upstream.md lists this file among the places a pin bump re-reads (the variant directory).
 
 import os
+import re
 
 from platformio.builder.tools.piolib import ProjectAsLibBuilder
 from SCons.Script import DefaultEnvironment
@@ -83,8 +101,22 @@ if "espidf" in env.subst("$PIOFRAMEWORK"):
     defines = [f[2:] for f in flags if f.startswith("-D") and len(f) > 2]
 
     libdeps = os.path.join(env.subst("$PROJECT_LIBDEPS_DIR"), env.subst("$PIOENV"))
-    pins_dir = os.path.join(libdeps, "MeshCore", "variants", board.get("build.variant", ""))
-    pins = pins_dir if os.path.isfile(os.path.join(pins_dir, "pins_arduino.h")) else None
+    variants = os.path.join(libdeps, "MeshCore", "variants")
+    # The board definition's `variant` first, because that is the directory the Arduino core
+    # itself would look in - and then MC_VARIANT, which is the name upstream's build_as_lib.py
+    # compiles the variant by and the one boards/thinknode_m7.json does not agree with. Read out
+    # of BUILD_FLAGS and not out of CPPDEFINES: a `pre:` script runs before PlatformIO has parsed
+    # the flags, so CPPDEFINES is still None here (tools/pio/release_headers.py says the same).
+    flag_text = " ".join(env.get("BUILD_FLAGS") or [])
+    mc_variant = re.findall(r"-D\s*MC_VARIANT=(\S+)", flag_text)
+    pins = None
+    for name in [board.get("build.variant", "")] + mc_variant[-1:]:
+        if not name:
+            continue
+        candidate = os.path.join(variants, name)
+        if os.path.isfile(os.path.join(candidate, "pins_arduino.h")):
+            pins = candidate
+            break
 
     args = []
     if defines:
@@ -93,11 +125,21 @@ if "espidf" in env.subst("$PIOFRAMEWORK"):
         pins = pins.replace("\\", "/")
         args.append('"-DMESHMASTER_CORE_PINS_DIR=%s"' % pins)
         env.Append(CCFLAGS=["-iquote", pins])
+    # And this board's own ESP-IDF keys, when it has any: CMakeLists.txt appends the file to
+    # SDKCONFIG_DEFAULTS, so the ESP-IDF reads it after the one every board reads.
+    board_defaults = os.path.join(project_dir, "sdkconfig.%s.defaults" % env.subst("$PIOENV"))
+    has_board_defaults = os.path.isfile(board_defaults)
+    if has_board_defaults:
+        args.append('"-DMESHMASTER_BOARD_DEFAULTS=%s"' % board_defaults.replace("\\", "/"))
     existing = board.get("build.cmake_extra_args", "")
     board.update("build.cmake_extra_args", " ".join([existing] + args).strip())
     print(
-        "arduino_component: the core gets %s and %s"
-        % (", ".join("-D" + d for d in defines) or "no extra define", pins or "its own pins_arduino.h")
+        "arduino_component: the core gets %s and %s%s"
+        % (
+            ", ".join("-D" + d for d in defines) or "no extra define",
+            pins or "its own pins_arduino.h",
+            ", and the ESP-IDF also reads %s" % os.path.basename(board_defaults) if has_board_defaults else "",
+        )
     )
 
     lib_dirs = [d.replace("\\", "/") for d in project_lib_include_dirs(env)]
@@ -112,9 +154,16 @@ if "espidf" in env.subst("$PIOFRAMEWORK"):
     env.Replace(SRC_BUILD_FLAGS=list(src_flags) + ['--include-directory="%s"' % d for d in lib_dirs])
     print("arduino_component: src/ searches %d library include directories before the ESP-IDF's" % len(lib_dirs))
 
-    defaults = os.path.join(project_dir, "sdkconfig.defaults")
     generated = os.path.join(project_dir, "sdkconfig.%s" % env.subst("$PIOENV"))
-    if os.path.isfile(generated) and os.path.isfile(defaults):
-        if os.path.getmtime(defaults) > os.path.getmtime(generated):
-            print("arduino_component: sdkconfig.defaults is newer than %s - regenerating" % os.path.basename(generated))
-            os.remove(generated)
+    sources = [os.path.join(project_dir, "sdkconfig.defaults")]
+    if has_board_defaults:
+        sources.append(board_defaults)
+    if os.path.isfile(generated):
+        for defaults in sources:
+            if os.path.isfile(defaults) and os.path.getmtime(defaults) > os.path.getmtime(generated):
+                print(
+                    "arduino_component: %s is newer than %s - regenerating"
+                    % (os.path.basename(defaults), os.path.basename(generated))
+                )
+                os.remove(generated)
+                break

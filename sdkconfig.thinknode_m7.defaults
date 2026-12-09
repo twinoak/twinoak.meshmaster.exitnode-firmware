@@ -1,0 +1,20 @@
+# The one ESP-IDF key that cannot be the same for every board (task p1.28-81).
+#
+# sdkconfig.defaults is the Arduino core's own configuration but for the TLS keys
+# tools/check-sdkconfig.py lists (README.md, *Building it*), and it says
+# CONFIG_SPIRAM_MODE_QUAD - which is what both Heltecs are built under and what the core itself
+# was built with. The ThinkNode M7's module is **octal**: boards/thinknode_m7.json says
+# "memory_type": "qio_opi" and "psram_type": "qio_opi", and the ESP-IDF's own choice
+# (components/esp32s3/Kconfig, `choice SPIRAM_MODE`) has exactly two answers. A board built with
+# the wrong one finds no PSRAM at all, so the large TLS buffers would quietly stay in the
+# internal heap (src/platform/TlsHeap.h) and `status` would say this board has none.
+#
+# This file is applied **after** sdkconfig.defaults, for this environment alone: CMakeLists.txt
+# names the pair as SDKCONFIG_DEFAULTS and tools/pio/arduino_component.py hands it the path. So
+# not a line of what a Heltec is built under moves, which is what deliverable 2 asks.
+# tools/check-sdkconfig.py holds this difference, with its reason, in BOARD_DEFAULTS.
+#
+# Nothing else of the SPIRAM block needs moving: the type stays auto-detected
+# (CONFIG_SPIRAM_TYPE_AUTO, the only answer octal mode allows beside ESPPSRAM64) and 80 MHz is
+# already what sdkconfig.defaults asks for and is a speed octal mode allows.
+CONFIG_SPIRAM_MODE_OCT=y

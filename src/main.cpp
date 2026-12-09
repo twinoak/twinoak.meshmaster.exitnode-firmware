@@ -88,8 +88,11 @@
 extern TaskHandle_t loopTaskHandle;
 
 // ---- the objects ----------------------------------------------------------------------------
-// board, radio_driver, rtc_clock, display and user_btn come from MeshCore's variants/heltec_v3
-// (target.h); the rest is ours.
+// board, radio_driver and rtc_clock come from the variant MC_VARIANT names (target.h), and so
+// do `display` and `user_btn` on a board that has a panel - a board without one declares
+// neither, which is why everything the panel touches below is under `#ifdef DISPLAY_CLASS`
+// (task p1.28-81: the ThinkNode M7 has no display and nothing of one is in its image). The rest
+// is ours.
 
 namespace {
 
@@ -102,7 +105,9 @@ mm::JobRunner jobs;  // the scratch every job shares is inside it (JobRunner::Sc
 mm::AgentLoop agent;
 mm::HeartbeatIdentity identity;  // what the heartbeat says about this board; refreshed on `set radio.*`
 mm::Console console;
+#ifdef DISPLAY_CLASS
 mm::Oled oled;
+#endif
 mm::Observer observer;  // the observer dialect over this board's frames (task p1.7-26) and its two broker connections (27)
 mm::MqttClient mqttSlot1;  // the clients the observer's two slots run on: esp-mqtt, one task each, verified TLS
 mm::MqttClient mqttSlot2;
@@ -153,7 +158,9 @@ mm::AgentMesh the_mesh(radio_driver, ms_clock, fast_rng, rtc_clock, packet_pool,
 IdentityStore identity_store(SPIFFS, "/identity");  // where the companion firmware keeps it
 bool radio_ok = false;
 bool identity_ok = false;
+#ifdef DISPLAY_CLASS
 bool display_ok = false;
+#endif
 
 // The identity as 64 lowercase hex, made once at boot: what the heartbeat sends as
 // companionPublicKey and what `status` prints.
@@ -417,11 +424,14 @@ void applyFloodSettings() {
 
 // `display.timeout`: how long the panel stays lit after a button press, 0 never turning it off,
 // which is the default (src/ui/Oled.h). Re-read on every `set display.*`, so no reboot is part
-// of changing it.
+// of changing it. A board with no panel does not have that key at all (task p1.28-81,
+// src/settings/Keys.h) and does not have this function either.
+#ifdef DISPLAY_CLASS
 void applyDisplaySettings() {
   const long seconds = static_cast<long>(settings.number(*mm::findKey("display.timeout")));
   oled.setTimeout(static_cast<uint32_t>(seconds < 0 ? 0 : seconds));
 }
+#endif
 
 void setUpIdentity() {
   // MeshCore's own way (examples/companion_radio/MyMesh.cpp, begin()): load /identity/_main.id,
@@ -561,8 +571,15 @@ void printStatus(Stream& out) {
   // observer's gate from.
   server.describeUplink(line, sizeof line);
   out.printf("uplink    %s\r\n", line);
+  // `oled none` is a board that has no panel at all, in one word (task p1.28-81), where
+  // `not found` is a board that should have one and did not answer on its bus.
+#ifdef DISPLAY_CLASS
+  const char* const panel = display_ok ? (oled.isOn() ? "on" : "off") : "not found";
+#else
+  const char* const panel = "none";
+#endif
   out.printf("log       level %s, frames %s, oled %s\r\n", mm::logLevelName(mm::logLevel()), the_mesh.frameLog() ? "on" : "off",
-             display_ok ? (oled.isOn() ? "on" : "off") : "not found");
+             panel);
 }
 
 void printWifi(Stream& out) { wifi.scan(out); }
@@ -1032,7 +1049,9 @@ void pumpDuringAJob() {
   rtc_clock.tick();
   mm::healthTick();  // a thirteen-minute region load must not look like a wedged board
   console.loop();
+#ifdef DISPLAY_CLASS
   oled.loop();
+#endif
   // And the observer's queues and events (task p1.7-27): the frames heard during a long job go
   // to the brokers as they are heard, rather than piling up in a two-kilobyte queue - and what
   // the uplink's calls inside the job cost (task p1.8-31).
@@ -1088,8 +1107,10 @@ void onSettingChanged(const mm::KeyDef& key) {
     if (radio_ok) applyRadioSettings();
   } else if (std::strncmp(key.name, "log.", 4) == 0) {
     applyLogSettings();
+#ifdef DISPLAY_CLASS
   } else if (std::strncmp(key.name, "display.", 8) == 0) {
     applyDisplaySettings();
+#endif
   } else if (std::strncmp(key.name, "agc.", 4) == 0) {
     applyAgcSettings();  // the dispatcher reads the new interval on its next loop (task p1.18-66)
   } else if (std::strncmp(key.name, "flood.", 6) == 0) {
@@ -1110,7 +1131,9 @@ void onSettingChanged(const mm::KeyDef& key) {
 void onErased() {
   reported.changedHere();  // every key is back to its fallback, so the report - and its revision - moved
   applyLogSettings();
+#ifdef DISPLAY_CLASS
   applyDisplaySettings();
+#endif
   applyAgcSettings();
   applyFloodSettings();
   observer.reconfigure();
@@ -1122,6 +1145,8 @@ void onErased() {
 }
 
 // ---- the OLED -------------------------------------------------------------------------------
+
+#ifdef DISPLAY_CLASS
 
 // The one place the display's struct is filled: every field is a plain read of an object that
 // already exists, and what the four lines *say* is src/ui/DisplayLines.cpp's, under test
@@ -1164,6 +1189,8 @@ void fillOled(char lines[mm::Oled::kLines][mm::Oled::kCols]) {
   mm::renderLines(state, lines);
 }
 
+#endif  // DISPLAY_CLASS
+
 }  // namespace
 
 // ---- setup and loop -------------------------------------------------------------------------
@@ -1196,8 +1223,10 @@ void setup() {
   // (LoadProhibited at 0xc, the first frame rendered from Oled::begin before agent.begin ran).
   // Since task p1.2-09 every field fillOled reads is a plain member of an object that is already
   // constructed, so the order is no longer load-bearing - but it is still the right one.
+#ifdef DISPLAY_CLASS
   display_ok = display.begin();
   if (!display_ok) LOG_W("oled: not found");
+#endif
 
   radio_ok = radio_init();
   if (radio_ok) {
@@ -1322,10 +1351,12 @@ void setup() {
     agent.setSettingsProvider(&reported, &settingsAskKeys, settingsBody, sizeof settingsBody);
   }
   if (!server.configured()) LOG_I("server: not configured; set meshmaster.token (meshmaster.url is https://meshmaster.dk unless set)");
+#ifdef DISPLAY_CLASS
   if (display_ok) {
     applyDisplaySettings();  // `display.timeout`, before the first frame starts its clock
     oled.begin(&display, &user_btn, &fillOled);  // the first frame, now that its sources exist
   }
+#endif
 
   mm::ConsoleHost host = {&printStatus,  &printMesh,    &printServer, &printJobs,
                           &printSessions, &printErrors,  &printReboots, &printDump,
@@ -1388,7 +1419,9 @@ void loop() {
   observer.loop();
 
   console.loop();
+#ifdef DISPLAY_CLASS
   oled.loop();
+#endif
 
   // The old partition table, once a minute, while the sector holds none (task p1.16-63). It does
   // nothing at all otherwise, and the first write that holds ends it for good: a board whose table
