@@ -48,7 +48,10 @@ struct DisplayState {
   uint32_t nowEpoch = 0;               // AgentClock::now()
 
   // Line two.
-  bool wifiConnected = false;  // WifiLink::connected()
+  // Whether the network can be reached: `Link::up()` (src/net/Link.h), which on a board with a
+  // panel is WiFi - the line's own word is still `WiFi`, and the one board this firmware builds
+  // that has another link has no panel at all (task p1.28-81).
+  bool wifiConnected = false;
   bool online = false;         // the last call to MeshMaster was answered (AgentLoop::online())
 
   // Line three.

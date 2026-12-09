@@ -216,6 +216,19 @@ wifi      connected to Twinoak, 192.168.1.20, rssi -61 dBm (1 connects, 0 drops)
 wifi      off, wifi.ssid is unset, mac 34:85:18:1a:2b:3c, name meshmaster-2b3c
 ```
 
+This is the line of **the link that carries** (`src/net/Link.h`, task p1.28-82),
+and on both Heltecs that is WiFi and nothing else, so the line is word for word
+what it was. What `connects` and `drops` count, here and in the heartbeat's
+`wifiReconnects` (`errors`, and the exit node's page), is now connections of
+**any** kind of link: a WiFi network joined, and from task p1.28-83 a cable that
+came up or a change from one of the two to the other. `wifiReconnects` is the
+agent contract's name and is not changing — the server and the .NET agent share
+it — so it is read as *links after the first* and not as *WiFi*.
+
+Everything that is WiFi's own stays WiFi's own and is on no other board's
+line: the `wifi` command's scan, the `wifi.ssid` and `wifi.pass` keys, and the
+rejoin with backoff that this line's `waiting to retry … in N s` is about.
+
 **`mac`** is this board's station address, and **`name`** is what it calls
 itself on the network: `meshmaster-` and the last four characters of that
 address, lower case. Both are on the line in every state, including before any
@@ -297,7 +310,7 @@ and again only when the connection is gone. The line says:
 
 | | |
 |---|---|
-| `connection kept since HH:MM:SS (root …)` | there is a connection, made at that time, verified against that root. Otherwise `no connection kept (why)`: `the server closed it`, `the last call failed`, `the server answered and closed`, `the root changed`, `dropped on purpose` |
+| `connection kept since HH:MM:SS (root …)` | there is a connection, made at that time, verified against that root. Otherwise `no connection kept (why)`: `the server closed it`, `the last call failed`, `the server answered and closed`, `the root changed`, `dropped on purpose` — which is the URL or the token having changed, or **the link having been remade under it**: a WiFi network rejoined, or a change from one link to another (`src/agent/KeepAlive.h`, task p1.28-82). A connection kept over a link that is gone is dropped rather than left for the next request to wait fifteen seconds to find out |
 | `N handshake(s) for M call(s)` | TLS handshakes since boot against calls since boot. One per connection, not one per call: on a board whose calls are 30 s apart this is a handful against hundreds. `reused` is the calls answered on a kept connection; `reopened in-call` the kept connections that were dead under a request and remade inside the same call |
 | `last call … free before, lowest … during, … after` | what the last call cost the heap. *Lowest* is the lowest free heap seen during the call: **exact for mbedtls's own allocations** - every one of them goes through a wrapper of its allocator while a call is in flight, which is the whole handshake and both 16 KB content buffers - sampled at four points for the rest (lwIP, HTTPClient's buffers), and exact for everything if the board's `min ever` moved during the call. The handshake is the peak; a reused call dips far less |
 

@@ -1,5 +1,6 @@
-// The board's clock: SNTP against the pool once WiFi is up, and the server's serverTime as the
-// fallback when NTP is blocked (EXIT-NODES section 5, "Clock"; the .NET agent's AgentClock).
+// The board's clock: SNTP against the pool once the link is up (src/net/Link.h), and the
+// server's serverTime as the fallback when NTP is blocked (EXIT-NODES section 5, "Clock"; the
+// .NET agent's AgentClock).
 //
 // The clock is what every login and every sender timestamp will depend on from task 04 on, so
 // `status` says where the time came from and "no time" until it came from somewhere; the OLED's
@@ -36,7 +37,8 @@ class AgentClock : public IClock {
 
   void begin(mesh::RTCClock& rtc);
 
-  // When WiFi comes up: start (or restart) SNTP.
+  // When the link comes up - a WiFi network joined, a cable, or a change from one to the
+  // other: start (or restart) SNTP.
   void startSntp();
 
   void loop();
@@ -54,7 +56,8 @@ class AgentClock : public IClock {
   // server minus local before any change, for the log.
   bool takeServerTime(uint32_t serverEpoch, int32_t& difference) override;
 
-  // One line for `status`: "2026-09-28T12:03:14Z (sntp)" or "no time (sntp not answered yet)".
+  // One line for `status`: "2026-09-28T12:03:14Z (sntp)" or "no time (sntp not started, no
+  // link)".
   void describe(char* out, size_t cap) const;
 
  private:
