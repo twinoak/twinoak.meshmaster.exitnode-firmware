@@ -1,7 +1,8 @@
 # MeshMaster exit-node firmware — an exit node that is one board
 
 An exit node that is one board. A Heltec V3 (ESP32-S3, SX1262, WiFi, an OLED)
-on USB power at a window joins WiFi, registers with
+on USB power at a window — or a Heltec V4, or an Elecrow ThinkNode M7
+(ESP32-S3, LR1110, WiFi, Ethernet with PoE, no display) — joins WiFi, registers with
 [meshmaster.dk](https://github.com/twinoak/meshmaster.dk), heartbeats, reports
 the adverts it hears, and runs the jobs the server hands it — status,
 telemetry, neighbours, trace, then logins and the writes — with no Raspberry Pi
@@ -32,8 +33,16 @@ downloads itself on the first build.
 ```bash
 pio run -e heltec_v3     # the first board
 pio run -e heltec_v4     # the second: same firmware, MeshCore's V4 variant
+pio run -e thinknode_m7  # the third: the Elecrow ThinkNode M7, MeshCore's M7 variant
 pio test -e native       # the tests that need no board
 ```
+
+**Three boards, one firmware.** Every environment is MeshCore's own variant
+block at the pin, copied and composed with `[esp32_base]`, and nothing in
+`src/` knows which board it is on except by name: `MESHMASTER_BOARD` is what
+`status` prints, what the heartbeat reports and what chooses the board's profile
+(`src/observer/Board.h` — how many broker slots its heap will open, whether the
+TLS buffers go to PSRAM, and whether it has a display panel at all).
 
 **The ESP-IDF is compiled from source**, since pile 1.9 (`platformio.ini`:
 `framework = arduino, espidf`, *Arduino as an ESP-IDF component*). The Arduino
@@ -60,13 +69,27 @@ project checksum hashes it), so a `pio test -e native` in the container below
 with CI's PlatformIO after a host build with another one throws the compiled
 ESP-IDF away — run the container first, or pin the same version in both.
 
-The V4's board definition is the one thing of MeshCore's that is copied into
-this repository — PlatformIO reads `boards_dir` before it clones a dependency,
-so `board = heltec_v4` cannot name a file inside one
+Two board definitions of MeshCore's are copied into this repository — the V4's
+and the ThinkNode M7's — because PlatformIO reads `boards_dir` before it clones
+a dependency, so `board = heltec_v4` cannot name a file inside one
 ([`boards/README.md`](boards/README.md)). A V4 out of the box transmits at
 **10 dBm**, not the V3's 22: its external PA is on for every transmission and
 upstream's own note says 10 at the chip is 22 dBm at the socket. The range
-`radio.tx` accepts is the same on both.
+`radio.tx` accepts is the same on all three, and the M7's 22 is upstream's for
+that variant.
+
+**The M7 differs in three ways a reader will meet.** Its radio is an **LR1110**
+and not an SX1262, which is MeshCore's wrapper's business and not this
+firmware's — nothing of `src/` names a radio chip. It has **no display**: no
+panel code is in its image, `status` says `oled none`, and `display.timeout` is
+not a key on it at all (`get`, `help` and the report to meshmaster.dk leave it
+out and a `set` of it is refused in a sentence). And its PSRAM module is
+**octal** where the one ESP-IDF configuration every board is built under says
+quad, so it reads one key of its own after that file —
+[`sdkconfig.thinknode_m7.defaults`](sdkconfig.thinknode_m7.defaults), held with
+its reason by `tools/check-sdkconfig.py`. **Nobody releasing this firmware has
+run it on an M7**; its release notes say so until a console log comes back from
+somebody who has.
 
 On Windows `pio test -e native` needs a C++ compiler the machine usually has
 only inside a container;
@@ -474,6 +497,11 @@ scope is set here and nowhere else (meshmaster.dk's D-47).
 
 ## What the display says
 
+**On a board that has one.** The ThinkNode M7 has no panel, nothing of one is
+built into its image, `status`' last line reads `oled none` and
+`display.timeout` is not one of its keys — everything in this section is a
+Heltec's.
+
 The OLED **stays on**. Four lines, written for the window a board is mounted in,
 redrawn once a second:
 
@@ -513,7 +541,7 @@ and has nothing to do with either.
 A provisioned board is an ordinary exit node with an extra word. Within one
 poll interval of the first heartbeat, `/exit-nodes` shows the row **online**,
 and where another exit node's transport column says `serial` or `tcp` this one
-says **onboard · Heltec V3** (or **Heltec V4**) — the transport and the `board`
+says **onboard · Heltec V3** (or **Heltec V4**, or **ThinkNode M7**) — the transport and the `board`
 its heartbeat reported ([UI §6](https://github.com/twinoak/meshmaster.dk/blob/master/spec/UI.md#6-exit-nodes)).
 
 Its page, `/exit-nodes/{id}`, is filled in from the heartbeat and from nothing
@@ -705,9 +733,11 @@ that boots to an exit node that stays up, run unattended by
 
 ## What a session can and cannot check
 
-A session can **build**, run the **native** tests, and read the MeshCore source
-it builds against (on disk under `.pio/libdeps/<env>/MeshCore` after a build).
-It cannot flash a board or hear a radio. Every task therefore ends with a *Not
+A session can **build** (all three boards), run the **native** tests, and read
+the MeshCore source it builds against (on disk under `.pio/libdeps/<env>/MeshCore`
+after a build). It cannot flash a board or hear a radio — and for the ThinkNode
+M7 nobody involved has one at all, so everything that board does on the air, on
+its LEDs and on its console is still unread. Every task therefore ends with a *Not
 verified here* list that is Thomas's to walk with the board on the bench, and
 the firmware prints enough on its serial console that the walk is a matter of
 reading.

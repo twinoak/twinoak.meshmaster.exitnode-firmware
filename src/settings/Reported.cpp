@@ -250,6 +250,13 @@ bool Reported::checkTheKeys(int& badAt, char* why, size_t whyCap) const {
       std::snprintf(why, whyCap, "%s: the console's own, set with a cable and never from here", key->name);
       return false;
     }
+    // And a key this board does not have at all (task p1.28-81): it is in no report, so the
+    // server cannot have been told of it - and an ask that names one all the same is refused by
+    // name here, including an ask that would *unset* it, which validateValue below never sees.
+    if (const char* absent = keyAbsentReason(*key)) {
+      std::snprintf(why, whyCap, "%s: %s", key->name, absent);
+      return false;
+    }
     const char* value = keys_.value(i);
     // **An absent value is *unset it***, and fits every key: what a key with nothing stored does
     // is this board's own business (the contract's §4).

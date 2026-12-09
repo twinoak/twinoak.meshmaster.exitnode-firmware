@@ -18,10 +18,22 @@
 
 // A board build carries its own board's two tables and no more - 0xC00 of flash each. The host
 // build has no board, so it carries all four: test/test_partition_table reads both boards'.
-#if defined(HELTEC_LORA_V3)
-#define MM_TABLES_8MB 1
-#elif defined(HELTEC_LORA_V4)
-#define MM_TABLES_16MB 1
+//
+// **Which pair is the table the environment names**, and not the board (task p1.28-81): every
+// board environment of platformio.ini passes MESHMASTER_PARTITION_TABLE_MB beside its own
+// `board_build.partitions`, in megabytes, and tools/check-partitions.py holds the two against
+// each other on every build so that they cannot drift. Until then this file named the boards -
+// HELTEC_LORA_V3 and HELTEC_LORA_V4 - and a third board of the same flash size as the first
+// would have needed a line here; now it needs none. A flash size boards/partitions has no table
+// for stops the build with the #error below rather than reaching the console's `update`.
+#if defined(MESHMASTER_PARTITION_TABLE_MB)
+  #if MESHMASTER_PARTITION_TABLE_MB == 8
+    #define MM_TABLES_8MB 1
+  #elif MESHMASTER_PARTITION_TABLE_MB == 16
+    #define MM_TABLES_16MB 1
+  #else
+    #error "MESHMASTER_PARTITION_TABLE_MB names a flash size boards/partitions has no table for"
+  #endif
 #else
 #define MM_TABLES_EVERY_BOARD 1
 #endif

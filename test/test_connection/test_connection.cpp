@@ -778,7 +778,8 @@ TEST(Heap, BothBoardsOpenTwoSlotsAndABoardWithOneRefusesSlot2WithTheReason) {
                                      0,
                                      kHeltecV3.uplinkDipBytes,
                                      "this test's own profile",
-                                     "this test's own profile"};
+                                     "this test's own profile",
+                                     true};
   Rig one(kOneSlot);
   one.settings.slot[1].preset = "meshmapper";
   one.configure();
@@ -825,6 +826,31 @@ TEST(Heap, BothBoardsOpenTwoSlotsAndABoardWithOneRefusesSlot2WithTheReason) {
   EXPECT_EQ(2, v4.link.connectedSlots());
   EXPECT_EQ(2, v4.link.board().slots);
   EXPECT_STREQ("heltec_v4", v4.link.board().name);
+}
+
+// The profile is the board's **name** and not whether the build has PSRAM (task p1.28-81).
+// Until then src/observer/Board.cpp chose by BOARD_HAS_PSRAM, which the ThinkNode M7's board
+// definition carries too - so an M7 would have been given a Heltec V4's profile, a Heltec V4's
+// name in `get mqtt.status` and a Heltec V4's panel, which it does not have. A name no profile
+// is called gets the V3's: the least of everything.
+TEST(Heap, AProfileIsTheBoardsNameAndNotWhetherTheBuildHasPsram) {
+  EXPECT_STREQ("thinknode_m7", profileForName("thinknode_m7").name);
+  EXPECT_STREQ("heltec_v3", profileForName("heltec_v3").name);
+  EXPECT_STREQ("heltec_v4", profileForName("heltec_v4").name);
+  EXPECT_STREQ("heltec_v3", profileForName("a board nobody has written down").name) << "the least of everything";
+  EXPECT_STREQ("heltec_v3", profileForName(nullptr).name);
+
+  // The M7 has PSRAM, as a V4 does, and is still not a V4: its own figures, its own name, and no
+  // panel where both Heltecs have one.
+  const BoardProfile& m7 = profileForName("thinknode_m7");
+  EXPECT_TRUE(m7.psram);
+  EXPECT_FALSE(m7.panel) << "no display is fitted and none is built into the image";
+  EXPECT_TRUE(kHeltecV3.panel);
+  EXPECT_TRUE(kHeltecV4.panel);
+  EXPECT_EQ(2, m7.slots);
+  EXPECT_EQ(kHeltecV3.slotInternalBytes, m7.slotInternalBytes) << "the V3's measured figure, unreduced";
+  EXPECT_EQ(kHeltecV4.slotPsramBytes, m7.slotPsramBytes) << "the same buffers as a V4 borrows there";
+  EXPECT_EQ(kHeltecV3.uplinkDipBytes, m7.uplinkDipBytes) << "the V3's measured handshake";
 }
 
 // A V4 counts both heaps: the slot's TLS buffers are PSRAM's (src/platform/TlsHeap.cpp), so the

@@ -67,7 +67,7 @@ the same key: redacted on echo, `set` or `unset` in `get`.
 | `agc.reset.interval` | seconds between resets of the radio's receiver, 0..3600; `0` never resets it. Whole seconds, taken by MeshCore's own dispatcher, in force from the moment it is set ([the `radio` line](#the-radio-and-frames-lines-of-status) below) | `4`, the seconds the standard profile gives the repeaters | yes |
 | `log.level` | `error`, `warn`, `info`, `debug` | `info` | yes |
 | `log.frames` | `on`, `off`: one log line per frame, both directions. A frame of a job in flight - the login, the request, a CLI line and its reply, a trace - is printed as hex, header, path and payload; a login that carries a password, and the `password` line of a rotation and the reply that echoes it, are printed with their encrypted bodies as one `*` per byte, which is the .NET agent's redaction of `CMD_SEND_LOGIN` and of a sensitive CLI line; an advert and the mesh's own chat are the header line only, never their bytes | `off` | yes |
-| `display.timeout` | seconds, 0..86400: how long the OLED stays lit after a button press | `0`: it never turns off. `300` is the five minutes this firmware did before task p1.2-09 | yes |
+| `display.timeout` | seconds, 0..86400: how long the OLED stays lit after a button press. **On a board with a panel only** — a ThinkNode M7 has none, so it has no such key: it is in no `get`, no `help` and no report, and `set display.timeout …` answers `error: display.timeout: this board has no display panel` (task p1.28-81) | `0`: it never turns off. `300` is the five minutes this firmware did before task p1.2-09 | yes |
 | `flood.scope` | the region every flood carries: a region name of at most 30 characters (the firmware's own region-name characters — letters, digits and `-`; a leading `#` is accepted and dropped), or `*` for no transport code at all. A private region (`$name`) is refused: the setting takes names, never keys | `dk`, the Danish standard's region | yes |
 | `flood.unscoped` | `retry`, `never`: whether the **second** flood of a transaction drops the scope, which is one try at the shape a repeater with no region map still forwards | `retry`, while unscoped floods are forwarded at all | yes |
 | `lat` | the node's latitude in decimal degrees, -90..90. Kept to the **microdegree** — the unit an advert carries — and printed back with its six decimals, so `set lat 56.162939` is what `get lat` says and what is published; a seventh decimal is rounded into the sixth and `set lat 56` is kept as `56.000000`. With `lon` it is published in this node's own advert to its broker slots, which is what gives its observer a position on the maps ([`observer.md`](observer.md#a-position-for-the-observer)). **Nothing of it is ever sent on the radio** | none: no advert is published | yes |
@@ -180,8 +180,14 @@ frames    rx 32 (advert 23, grp-txt 6, txt 0, ack 0, path 0, trace 0, other 3), 
 
 **`receiver reset every 4 s`** is `agc.reset.interval`, and `receiver never
 reset` is what the line says at `0`. MeshCore's dispatcher puts the radio's
-receiver back on a timer of this length — a warm sleep of the SX1262, which
-resets its analog frontend — and the timer is the firmware's to turn on: it is
+receiver back on a timer of this length — a warm sleep of the radio, which
+resets its analog frontend, and then the calibration its chip needs: the SX1262
+re-calibrates for the operating frequency and re-applies the DIO2 switch and the
+boosted gain, the ThinkNode M7's LR1110 warm-sleeps, calibrates every block and
+re-calibrates image rejection for the frequency in use
+(`src/helpers/radiolib/SX126xReset.h` and `LR11x0Reset.h` at the pin). The line
+is the same on either chip, and so is the timer, which is the firmware's to turn
+on: it is
 off in MeshCore unless an application asks for it, and this firmware asked for
 it in task p1.18-66. Four seconds is what the standard profile gives the
 repeaters, and the number is yours to change; it is in force from the moment it
@@ -626,6 +632,14 @@ never logged, the mesh's own chat is counted by type and dropped unread, and
 `log.frames on` prints the bytes of a job's own frames and of nothing else.
 
 ## The OLED
+
+**A board without one.** The ThinkNode M7 has no display and no button this
+firmware reads: nothing of the panel is in its image, `status`' last line says
+`oled none` in place of `on`/`off`/`not found`, and `display.timeout` is not one
+of its keys (the row above). The board's button is upstream's
+`PIN_USER_BTN_ANA`, which on a Heltec only lights a panel — so with no panel
+there is nothing for it to do and nothing here reads it. Everything below is a
+Heltec's.
 
 Four lines, redrawn once a second, and the panel **stays on**: `display.timeout`
 is the seconds of no button press after which it goes dark and its default is

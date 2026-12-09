@@ -556,7 +556,7 @@ TEST(Readme, TheProvisioningSessionIsAcceptedLineForLine) {
 // forget it.
 TEST(Set, ASlotTheBoardHasNoMemoryForTakesNoPresetButNone) {
   static constexpr mm::observer::BoardProfile kOneSlot = {
-      "one_slot", 1, false, 19468u, 0, 26404u, "this test's own profile", "this test's own profile"};
+      "one_slot", 1, false, 19468u, 0, 26404u, "this test's own profile", "this test's own profile", true};
   mm::observer::useBoardProfile(&kOneSlot);
   EXPECT_STREQ("mqtt2.preset: this board has memory for one broker only", parseLine("set mqtt2.preset meshmapper").error);
   EXPECT_STREQ("mqtt2.preset: this board has memory for one broker only", parseLine("set mqtt2.preset custom").error);
@@ -571,6 +571,45 @@ TEST(Set, ASlotTheBoardHasNoMemoryForTakesNoPresetButNone) {
   EXPECT_TRUE(parseLine("set mqtt2.preset custom").ok);
   mm::observer::useBoardProfile(nullptr);
   EXPECT_EQ(2, mm::observer::boardProfile().slots) << "the host builds with the V4's profile";
+}
+
+// `display.timeout` is not a key on a board with no panel (task p1.28-81): it is in no `get`, no
+// `help` and no report, and a `set` or a `get` of it is refused in a sentence that says why. One
+// property of one row (KeyNeeds::Panel) read off the board's profile, so the lists have no test
+// of their own - and this is both answers of that one rule, the ThinkNode M7's and a Heltec's.
+TEST(Keys, ABoardWithNoPanelHasNoDisplayTimeoutAndAHeltecHasItAsBefore) {
+  const mm::KeyDef& key = *mm::findKey("display.timeout");
+  EXPECT_EQ(mm::KeyNeeds::Panel, key.needs) << "the one row of the table that names a piece of hardware";
+
+  // A Heltec, which is what the host builds as: the key is there, as it always was.
+  mm::observer::useBoardProfile(&mm::observer::kHeltecV3);
+  EXPECT_TRUE(mm::keyOnThisBoard(key)) << "`get` and `help` list it";
+  EXPECT_EQ(nullptr, mm::keyAbsentReason(key));
+  EXPECT_TRUE(parseLine("set display.timeout 300").ok);
+  EXPECT_TRUE(parseLine("get display.timeout").ok);
+
+  // The ThinkNode M7, which has none.
+  mm::observer::useBoardProfile(&mm::observer::kThinkNodeM7);
+  EXPECT_FALSE(mm::keyOnThisBoard(key)) << "`get` and `help` leave it out";
+  EXPECT_STREQ("this board has no display panel", mm::keyAbsentReason(key));
+  EXPECT_STREQ("display.timeout: this board has no display panel", parseLine("set display.timeout 300").error);
+  EXPECT_STREQ("display.timeout: this board has no display panel", parseLine("get display.timeout").error);
+  EXPECT_STREQ("display.timeout: this board has no display panel", parseLine("set display.timeout 0").error)
+      << "no value at all is taken, not even the fallback's";
+
+  // And no other key moved with it: every row that needs nothing is on every board.
+  for (int i = 0; i < kKeyCount; i++) {
+    if (kKeys[i].needs == mm::KeyNeeds::Nothing) {
+      EXPECT_TRUE(mm::keyOnThisBoard(kKeys[i])) << kKeys[i].name;
+    } else {
+      EXPECT_STREQ("display.timeout", kKeys[i].name) << "the only row that names hardware today";
+    }
+  }
+  EXPECT_TRUE(parseLine("get radio.tx").ok);
+  EXPECT_TRUE(parseLine("set log.level debug").ok);
+
+  mm::observer::useBoardProfile(nullptr);
+  EXPECT_TRUE(mm::keyOnThisBoard(key)) << "the host builds with a profile that has a panel";
 }
 
 // `agc.reset.interval`: how often MeshCore's dispatcher puts the radio's receiver back

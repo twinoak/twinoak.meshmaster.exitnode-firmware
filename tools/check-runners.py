@@ -265,7 +265,7 @@ GOOD_CI = "\n".join(
         "    runs-on: ubuntu-latest",
         "    strategy:",
         "      matrix:",
-        "        env: [heltec_v3, heltec_v4]",
+        "        env: [heltec_v3, heltec_v4, thinknode_m7]",
         "    steps:",
         "      - uses: actions/checkout@v4",
         "      - name: A heredoc that must not be read as a job",
