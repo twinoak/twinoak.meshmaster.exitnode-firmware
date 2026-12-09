@@ -109,7 +109,7 @@ To each configured slot's broker, and to nobody else:
 | Topic | Message | QoS | Retained |
 |---|---|---|---|
 | `meshcore/{iata}/{device}/packets` | every packet the radio received — the frame's raw bytes as hex, its hash, type, route, lengths, SNR, RSSI, the rebroadcast score and the path — as the observer firmware's `packets` message, byte for byte | 0 | no |
-| `meshcore/{iata}/{device}/status` | `online`: the node's name and key, board, firmware, radio settings, uptime, heap, how many slots are up — at connect and every five minutes (the observer firmware's `mqtt.interval` default) | 1 | where the preset allows: meshmapper yes, meshview no (a custom slot's rule) |
+| `meshcore/{iata}/{device}/status` | `online`: the node's name and key, board, firmware, radio settings, uptime, heap, how many slots are up — at connect and every five minutes (the observer firmware's `mqtt.interval` default). **The firmware is the MeshCore this image is built from**, as a stock build of that commit names itself — `v1.18.0-81dbae5` — and **the client is `meshmaster-agent/<version>`**, so the *Firmware* and *Client* columns on these maps read as every other observer's do (task p1.28-85). The agent's own line, `meshmaster-agent <version> on MeshCore <tag>`, is what `status` and the boot log print | 1 | where the preset allows: meshmapper yes, meshview no (a custom slot's rule) |
 | the same topic, as the last will | `offline`, left by the broker when the connection is lost without a goodbye | 1 | as above |
 | the packets topic, again | **this node's own advert** — a companion advert with the position `lat` and `lon` give it, the name it publishes under and the clock's time, signed with the node's own key, its path stating the **two-byte** hash width this board's floods use — as a `packets` message with direction `tx`, which is what the observer firmware publishes of a self-advert its radio has sent. Only while both keys are set: after the `status` of each connect, at once after `lat`, `lon` or `mqtt.origin` changes, and every twelve hours ([*A position for the observer*](#a-position-for-the-observer)) | 0 | no |
 | `meshcore/{iata}/{device}/neighbors` | the repeaters this node hears at **zero hops**, each with its SNR, when it was last heard and the flood regions it answers a regions request with — MeshView's *Direct neighbours* — once every `mqtt.neighbors.interval` hours (24) while `mqtt.neighbors` is on, and after `discover.scopes` ([*Neighbours*](#neighbours), task p1.8-33) | 0 | as the status |
@@ -124,9 +124,10 @@ source (`test/test_observer`).
 **The sign-in** is the observer firmware's JWT: header `{"alg":"Ed25519","typ":"JWT"}`,
 claims with this node's public key, the broker's name as audience, `iat`, `exp`
 (24 hours, 5 minutes less for slot 2 so the two do not renew together),
-`mqtt.owner` and `mqtt.email` when set and `client` — signed with the node's own
-Ed25519 key, the signature as 128 hex characters. Username `v1_<KEY>`, password
-the token. It is renewed five minutes before it expires, with a new session,
+`mqtt.owner` and `mqtt.email` when set and `client`, which is the same
+`meshmaster-agent/<version>` the status message publishes as its `client_version`
+— signed with the node's own Ed25519 key, the signature as 128 hex
+characters. Username `v1_<KEY>`, password the token. It is renewed five minutes before it expires, with a new session,
 because MQTT takes a password at CONNECT and nowhere after. The private key never
 leaves MeshCore's identity; nothing of a token is ever printed.
 

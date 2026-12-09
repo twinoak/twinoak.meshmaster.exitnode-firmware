@@ -3,8 +3,10 @@
 # Written by hand from the observer firmware's source, agessaman/MeshCore observer-firmware @ d664d89df66bdacc1319900a2e2d152fa31b9dc9, src/helpers/JWTHelper.cpp:
 #   header       :144-157  {"alg":"Ed25519","typ":"JWT"}, then base64url
 #   claims       :159-202  publicKey (64 UPPERCASE hex, :43-48), aud, iat, exp = iat + lifetime (when a lifetime is given),
-#                owner (when set; uppercased by MQTTBridge.cpp:2968-2975), client (when set; "meshcore/<firmware_version>",
-#                MQTTBridge.cpp:2977-2978), email (when set) - in that order, then base64url
+#                owner (when set; uppercased by MQTTBridge.cpp:2968-2975), client (when set), email (when set) - in that
+#                order, then base64url. The client text is **this firmware's own** since task p1.28-85 -
+#                "meshmaster-agent/<version>", the status message's client_version - where the observer firmware writes
+#                "meshcore/<firmware_version>" (MQTTBridge.cpp:2977-2978)
 #   base64url    :115-142  mbedtls base64 with + and / swapped for - and _ and the = padding removed; the strings below
 #                are Python's base64.urlsafe_b64encode of the same bytes with the padding stripped
 #   signature    :68-96    ed25519_sign over "<header>.<claims>", as 128 UPPERCASE hex - a signature cannot be written
@@ -16,13 +18,13 @@
 # uppercased), and a slot-2 meshmapper token with none.
 publicKeyHex=7F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7C
 owner=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-client=meshcore/meshmaster-agent 0.0.0-dev on MeshCore companion-v1.17.1
+client=meshmaster-agent/0.7.10+542d862
 email=thomas@example.dk
 iat=1793016000
 header={"alg":"Ed25519","typ":"JWT"}
 headerB64=eyJhbGciOiJFZDI1NTE5IiwidHlwIjoiSldUIn0
-claims1={"publicKey":"7F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7C","aud":"mqtt.meshview.dk","iat":1793016000,"exp":1793102400,"owner":"0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF","client":"meshcore/meshmaster-agent 0.0.0-dev on MeshCore companion-v1.17.1","email":"thomas@example.dk"}
-claims1B64=eyJwdWJsaWNLZXkiOiI3RjNBOUMwMkUxQjQ0RDlBMEY2QzJCN0Q4RTlBMUMzRjVEN0I5RTBBMkM0RTZGOEEwQjFDMkQzRTRGNUE2QjdDIiwiYXVkIjoibXF0dC5tZXNodmlldy5kayIsImlhdCI6MTc5MzAxNjAwMCwiZXhwIjoxNzkzMTAyNDAwLCJvd25lciI6IjAxMjM0NTY3ODlBQkNERUYwMTIzNDU2Nzg5QUJDREVGMDEyMzQ1Njc4OUFCQ0RFRjAxMjM0NTY3ODlBQkNERUYiLCJjbGllbnQiOiJtZXNoY29yZS9tZXNobWFzdGVyLWFnZW50IDAuMC4wLWRldiBvbiBNZXNoQ29yZSBjb21wYW5pb24tdjEuMTcuMSIsImVtYWlsIjoidGhvbWFzQGV4YW1wbGUuZGsifQ
+claims1={"publicKey":"7F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7C","aud":"mqtt.meshview.dk","iat":1793016000,"exp":1793102400,"owner":"0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF","client":"meshmaster-agent/0.7.10+542d862","email":"thomas@example.dk"}
+claims1B64=eyJwdWJsaWNLZXkiOiI3RjNBOUMwMkUxQjQ0RDlBMEY2QzJCN0Q4RTlBMUMzRjVEN0I5RTBBMkM0RTZGOEEwQjFDMkQzRTRGNUE2QjdDIiwiYXVkIjoibXF0dC5tZXNodmlldy5kayIsImlhdCI6MTc5MzAxNjAwMCwiZXhwIjoxNzkzMTAyNDAwLCJvd25lciI6IjAxMjM0NTY3ODlBQkNERUYwMTIzNDU2Nzg5QUJDREVGMDEyMzQ1Njc4OUFCQ0RFRjAxMjM0NTY3ODlBQkNERUYiLCJjbGllbnQiOiJtZXNobWFzdGVyLWFnZW50LzAuNy4xMCs1NDJkODYyIiwiZW1haWwiOiJ0aG9tYXNAZXhhbXBsZS5kayJ9
 claims2={"publicKey":"7F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7C","aud":"mqtt.meshmapper.net","iat":1793016000,"exp":1793102100}
 claims2B64=eyJwdWJsaWNLZXkiOiI3RjNBOUMwMkUxQjQ0RDlBMEY2QzJCN0Q4RTlBMUMzRjVEN0I5RTBBMkM0RTZGOEEwQjFDMkQzRTRGNUE2QjdDIiwiYXVkIjoibXF0dC5tZXNobWFwcGVyLm5ldCIsImlhdCI6MTc5MzAxNjAwMCwiZXhwIjoxNzkzMTAyMTAwfQ
 username=v1_7F3A9C02E1B44D9A0F6C2B7D8E9A1C3F5D7B9E0A2C4E6F8A0B1C2D3E4F5A6B7C

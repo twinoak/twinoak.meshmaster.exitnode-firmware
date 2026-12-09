@@ -60,7 +60,8 @@ void Observer::begin(SettingsStore& settings, const mesh::LocalIdentity* identit
   }
   publicKeyHex_[i] = '\0';
   std::snprintf(defaultOrigin_, sizeof defaultOrigin_, "MeshMaster-%.4s", publicKeyHex_);
-  observer::formatClientVersion(firmwareString(), clientVersion_, sizeof clientVersion_);
+  // The client is the agent, not MeshCore (task p1.28-85): "meshmaster-agent/<version>".
+  observer::formatClientVersion(meshmaster_agent_version(), clientVersion_, sizeof clientVersion_);
   link_.begin(clients, env, signer_, *this, &Observer::reportLine, this);
   // The node's own advert, to the brokers only (task p1.24-76): this object makes it, and makes
   // none until `lat` and `lon` are both set.
@@ -292,7 +293,9 @@ size_t Observer::formatStatus(const char* status, char* out, size_t cap) {
   f.origin = origin();
   f.originId = publicKeyHex_;
   f.model = model_;
-  f.firmwareVersion = firmwareString();
+  // The firmware is the MeshCore this image is built from, as a stock build of the pin names
+  // itself (task p1.28-85); the agent's own line is `status`'s and the boot's.
+  f.firmwareVersion = meshcoreVersion();
   observer::formatRadio(settings_->number(*findKey("radio.freq")), settings_->number(*findKey("radio.bw")),
                         static_cast<int>(settings_->number(*findKey("radio.sf"))),
                         static_cast<int>(settings_->number(*findKey("radio.cr"))), radio, sizeof radio);
