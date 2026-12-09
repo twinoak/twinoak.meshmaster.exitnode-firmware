@@ -208,7 +208,7 @@ and then one of four endings, which is what the tab finally says:
 | the ending | what it means, and what to do |
 |---|---|
 | *updated to X* (`committed`) | the new firmware runs and has proved itself. Nothing to do |
-| *rolled back* | it ran, did not prove itself, and the old one runs again. **Nothing to do at the window**: the exit node is itself again. The journal says what was missing — no wifi, no server, or *restarted during the trial* — so fix that and press *Update* again |
+| *rolled back* | it ran, did not prove itself, and the old one runs again. **Nothing to do at the window**: the exit node is itself again. The journal says what was missing — no link, no server, or *restarted during the trial* — so fix that and press *Update* again |
 | *refused* | nothing was switched, and the word says why: `inProgress` (an update was already in hand), `table` (this board's table is one the firmware will not write — `update` at the console says so), `current` (the release asked for is the one it runs), `fetch` (the release could not be downloaded) or `check` with a number 1 to 5 (the signature, the manifest, the image for this board, the file's hash, the descriptor) |
 | *stuck* | the board cannot say what happened. Walk to it: `update` on the console prints the ask, the step it reached and the journal |
 
@@ -249,8 +249,9 @@ come back at the same second:
 and each wait is that step plus or minus a quarter. The log says both numbers:
 `server: next attempt in 88 s (the 120 s step, jittered)`.
 
-**The link proven** is WiFi connected *and* a time that came off the network
-(`status` says `from sntp`, or `from server`). Then the board's own end is
+**The link proven** is the link that carries up *and* a time that came off the
+network (`status` says `from sntp`, or `from server`) — the cable on a board on a
+cable, WiFi on a board on WiFi. Then the board's own end is
 working and the only thing left not answering is meshmaster.dk, which deserves
 a call within two minutes rather than within ten: a release of the server costs
 a minute or two and the wait used to outlast it by a quarter of an hour, so the
@@ -323,6 +324,42 @@ accept the gap.
 **A 401.** `server: the token was refused (http 401)` halts everything but the
 console, because retrying fixes neither a revoked token nor a wrong one. Set
 `meshmaster.token` again and the loop starts without a reboot.
+
+### A board on a cable
+
+A ThinkNode M7 has an Ethernet port, and on that board `status` has a `cable`
+line and a `link` line beside the `wifi` one
+([`console.md`](console.md)). **The cable carries whenever it can; WiFi is the
+fallback and only ever one of the two is up.** So when such a board cannot reach
+the server, read the `link` line first — it says which link carries and what the
+rule is waiting for — and then the line of that link:
+
+| `link` says | what is going on | what to do |
+|---|---|---|
+| `the cable carries, wifi stopped` | the normal state of a board on a cable | nothing; the trouble is further out, as above |
+| `the cable has not answered yet` | the first five seconds of a boot | wait |
+| `the cable has a link and no address, N s before wifi starts` | the port is plugged into something, and DHCP has not replied | if it stays there, it is the DHCP server or the switch. The board falls back to WiFi by itself after 30 s **if `wifi.ssid` is set** |
+| `no cable, so wifi carries` | nothing is plugged in, or nothing is at the other end | check the cable and the port's own LEDs; the board is on WiFi meanwhile |
+| `no cable, and wifi.ssid is unset` | a board with no cable and no fallback | plug the cable back in, or set `wifi.ssid` and `wifi.pass` |
+| `the cable carries, wifi stops in N s` | the cable has just come back and WiFi is still carrying | wait; it is ten seconds |
+
+**Falling back takes as long as joining WiFi takes** — up to twenty seconds for
+the attempt, and the backoff above if it fails — because the two interfaces are
+never up together: there is one route and one set of name servers, and the `link`
+line is the answer rather than a guess. Pulling the cable on a board whose
+`wifi.ssid` is unset leaves it with no network at all, and `status` says so.
+
+**A change of carrier is a new connection**, exactly as a WiFi link that fell and
+came back is: the kept TLS connection to meshmaster.dk is remade, the clock asks
+the network for the time again, the broker sessions are made again, and the
+board's connect count — the heartbeat's `wifiReconnects` plus one — goes up by
+one. A fetch that was running when the carrier changed ends the way one does when
+WiFi drops under it, and `update fetch` begins it again
+([§9](#9-updating-a-board-that-is-already-in-the-field)).
+
+**The cable's own MAC is not the station's.** An M7 shows up in a router's lease
+list under one name and two addresses, one per link; a reservation for the cable
+is made by the address on the `cable` line.
 
 ## 7. Pulling the log ring
 
@@ -669,9 +706,9 @@ apply     switching; the board restarts now
 > status
 firmware  meshmaster-agent 0.8.0+1a2b3c4 on MeshCore companion-v1.18.0 (81dbae59) - on trial
 > update
-trial     on trial, 9 min 2 s left: mesh yes, wifi and clock yes, heartbeat not yet
+trial     on trial, 9 min 2 s left: mesh yes, link and clock yes, heartbeat not yet
           0.8.0+1a2b3c4, switched to from 0.7.2+4a4e791 at 2026-11-20T12:06:02Z; the bootloader undoes it if this boot does not end
-[12:06:48] I update: committing: mesh, wifi and the clock, and a heartbeat answered 17 s into the trial
+[12:06:48] I update: committing: mesh, the link and the clock, and a heartbeat answered 17 s into the trial
 > update
 last      committed: 0.8.0+1a2b3c4, from 0.7.2+4a4e791, switched at 2026-11-20T12:06:02Z
 ```
@@ -692,7 +729,7 @@ last      committed: 0.8.0+1a2b3c4, from 0.7.2+4a4e791, switched at 2026-11-20T1
   conditions and the same ten minutes.
 - **What to do with a board that went back.** Nothing, at the window: the old
   firmware is running and the exit node is itself again. `update` says what was
-  missing — `rolled back: no wifi…`, `rolled back: no server…`, or
+  missing — `rolled back: no link…`, `rolled back: no server…`, or
   *restarted during the trial* with the reset's own reason — and `reboots`
   says when.
   Fix what the sentence names (the access point, the token, the server) and
@@ -900,7 +937,7 @@ running and release B fetched:
       fetch a third release, switch the access point **off**, then
       `update apply`. Ten minutes after the new image boots the board restarts
       by itself and B is running again. Switch the WiFi back on: `update` says
-      `rolled back: no wifi...` and names the release it tried.
+      `rolled back: no link...` and names the release it tried.
 - [ ] **⚠ The power pulled one minute in is the same ending.** The same
       again, and the power pulled about a minute after the new image starts. At
       power-up **the old image runs** — the bootloader did it, not the
@@ -925,7 +962,7 @@ running and release B fetched:
       A, with the access point switched **off**, `update back`: the board
       switches to B, B's ten minutes go by without the WiFi, and the board comes
       back on **A** — the image the command was typed in. Switch the WiFi back
-      on: `update` says `rolled back: no wifi...` and names B.
+      on: `update` says `rolled back: no link...` and names B.
 - [ ] **⚠ `update back` is refused on a board that has never updated.** On a
       board that says `two` with nothing fetched, `update back` says the other
       slot holds nothing this firmware would boot, and nothing is switched.

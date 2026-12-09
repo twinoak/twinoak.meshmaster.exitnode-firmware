@@ -14,6 +14,11 @@
 //                       holds a WifiLink, nothing asks WiFi whether the network is up, and
 //                       `loop()` hands the observer, the clock and the agent loop what the
 //                       carrying link says.
+//   the choice           `mm::LinkChoice` (task p1.28-83): cable first and WiFi fallback, every
+//                       row of it, driven with four facts and a clock a test moves. It is the
+//                       header-only rule a board with two links asks, and it has no hardware in
+//                       it at all - which is why the whole of *which link carries* can be read
+//                       here rather than walked on a bench.
 //
 // What the telling *does* is said where it was already said: test/test_connection for the
 // observer's slots when `setLinkUp` goes false and true again, and test/test_loop for
@@ -31,6 +36,7 @@
 
 #include "agent/KeepAlive.h"
 #include "net/Link.h"
+#include "net/LinkChoice.h"
 
 #ifndef PROJECT_DIR
 #error "PROJECT_DIR must be defined; platformio.ini's [env:native] does it"
@@ -78,6 +84,66 @@ std::string describe(const mm::Link& link) {
   link.describe(line, sizeof line);
   return line;
 }
+
+// ---- a board with two links, for the choice (task p1.28-83) -----------------------------------
+//
+// The rule's four facts, its answer, and the little that src/main.cpp does with that answer:
+// start or stop WiFi, and hand over whichever interface is up. Nothing of a cable or a radio is
+// here - `plugIn`, `pullOut` and `wifiJoins` are what a bench does, written down.
+class TwoLinks {
+ public:
+  mm::LinkFacts facts;
+  bool wifiRunning = false;  // what WifiLink::running() would say
+  bool wifiUp = false;       // ... and WifiLink::up()
+  int starts = 0;            // how many times WiFi was started
+  int stops = 0;             // ... and stopped
+  uint32_t now = 1000;       // millis(), which a test moves and nothing else does
+
+  // One pass of src/main.cpp's chooseTheLink(), `byMs` after the last.
+  mm::Carrier step(uint32_t byMs = 250) {
+    now += byMs;
+    const bool wanted = choice.decide(facts, now);
+    if (wanted && !wifiRunning) {
+      wifiRunning = true;
+      starts++;
+    } else if (!wanted && wifiRunning) {
+      wifiRunning = false;
+      wifiUp = false;  // WifiLink::stop() is not a drop; it is the link put down
+      stops++;
+    }
+    return mm::LinkChoice::carrier(facts.cableLink && facts.cableAddress, wifiUp);
+  }
+
+  // Pass after pass for `ms`, as a board would, and the carrier at the end of it.
+  mm::Carrier run(uint32_t ms) {
+    mm::Carrier c = mm::LinkChoice::carrier(facts.cableLink && facts.cableAddress, wifiUp);
+    for (uint32_t gone = 0; gone < ms; gone += 250) c = step(250);
+    return c;
+  }
+
+  void settle() { facts.cableSettled = true; }
+  void plugIn() {
+    facts.cableLink = true;
+    facts.cableSettled = true;
+  }
+  void addressArrives() { facts.cableAddress = true; }
+  void addressLost() { facts.cableAddress = false; }
+  void pullOut() {
+    facts.cableLink = false;
+    facts.cableAddress = false;
+    facts.cableSettled = true;
+  }
+  // WiFi finishes a join. A board only ever gets here while WiFi is running.
+  void wifiJoins() { wifiUp = wifiRunning; }
+
+  std::string note() const {
+    char line[160] = {0};
+    choice.describe(facts, now, line, sizeof line);
+    return line;
+  }
+
+  mm::LinkChoice choice;
+};
 
 std::string readFile(const fs::path& p) {
   std::ifstream in(p, std::ios::binary);
@@ -436,6 +502,289 @@ TEST(TheWiring, TheTrialTheFetchTheDisplayAndTheServersClientAskTheCarryingLink)
   EXPECT_EQ(2u, occurrences(main, "observer.setLinkUp("));
   // And `status`' line is the link's words, under the `wifi` label it has always had.
   EXPECT_NE(std::string::npos, main.find("the_link.describe(line, sizeof line);"));
+}
+
+// ---- the choice: cable first, WiFi fallback (task p1.28-83) ----------------------------------
+//
+// One row a test. The rule is src/net/LinkChoice.h; `TwoLinks` above is the board around it.
+
+TEST(TheChoice, ACableUpAtBootCarriesAndWifiIsNeverStarted) {
+  TwoLinks b;
+  b.facts.wifiConfigured = true;
+  b.plugIn();
+  b.addressArrives();
+  EXPECT_EQ(mm::Carrier::Cable, b.run(60000));
+  EXPECT_EQ(0, b.starts) << "wifi must never be started while the cable carries: " << b.note();
+  EXPECT_FALSE(b.wifiRunning);
+  EXPECT_EQ("the cable carries, wifi stopped", b.note());
+}
+
+TEST(TheChoice, NoCableAtBootWithAnSsidFallsBackToWifiOnceTheCableHasAnswered) {
+  TwoLinks b;
+  b.facts.wifiConfigured = true;
+  // The driver has not answered yet: for those first seconds nothing is started on the cable's
+  // account, because *no link* and *not asked yet* look the same (src/net/EthLink.h).
+  EXPECT_EQ(mm::Carrier::Nothing, b.run(3000));
+  EXPECT_EQ(0, b.starts);
+  EXPECT_EQ("the cable has not answered yet", b.note());
+
+  b.settle();
+  b.step();
+  EXPECT_EQ(1, b.starts) << "with no cable there is nothing to wait for";
+  EXPECT_TRUE(b.wifiRunning);
+  EXPECT_EQ("no cable, so wifi carries", b.note());
+  b.wifiJoins();
+  EXPECT_EQ(mm::Carrier::Wifi, b.step());
+}
+
+TEST(TheChoice, NoCableAtBootAndNoSsidIsABoardWithNothingAndNoFallbackToStart) {
+  TwoLinks b;  // wifiConfigured stays false: nothing was ever typed
+  b.settle();
+  EXPECT_EQ(mm::Carrier::Nothing, b.run(120000));
+  EXPECT_EQ(0, b.starts);
+  EXPECT_FALSE(b.wifiRunning);
+  EXPECT_EQ("no cable, and wifi.ssid is unset", b.note());
+}
+
+TEST(TheChoice, ACableThatCarriesWithNoSsidIsStillTheCableAndNothingIsStarted) {
+  TwoLinks b;
+  b.plugIn();
+  b.addressArrives();
+  EXPECT_EQ(mm::Carrier::Cable, b.run(60000));
+  EXPECT_EQ(0, b.starts);
+  EXPECT_EQ("the cable carries; wifi.ssid is unset, so there is no fallback", b.note());
+}
+
+TEST(TheChoice, TheCablePulledStartsWifiAtOnce) {
+  TwoLinks b;
+  b.facts.wifiConfigured = true;
+  b.plugIn();
+  b.addressArrives();
+  ASSERT_EQ(mm::Carrier::Cable, b.run(30000));
+
+  b.pullOut();
+  EXPECT_EQ(mm::Carrier::Nothing, b.step()) << "nothing carries while the fallback joins";
+  EXPECT_EQ(1, b.starts) << "a cable that is out is not a cable to wait for";
+  b.wifiJoins();
+  EXPECT_EQ(mm::Carrier::Wifi, b.step());
+  EXPECT_EQ("no cable, so wifi carries", b.note());
+}
+
+TEST(TheChoice, TheCableBackStopsWifiAfterTheHoldAndNotBefore) {
+  TwoLinks b;
+  b.facts.wifiConfigured = true;
+  b.settle();
+  b.run(1000);
+  b.wifiJoins();
+  ASSERT_EQ(mm::Carrier::Wifi, b.step());
+  ASSERT_EQ(1, b.starts);
+
+  b.plugIn();
+  b.addressArrives();
+  // The hold starts on the first pass that sees the cable carrying; from there it is exact.
+  ASSERT_EQ(mm::Carrier::Wifi, b.step());
+  // The hold: WiFi is still up, so WiFi is still what carries - the ESP-IDF would route over it
+  // whatever this firmware believed (src/net/LinkChoice.h).
+  EXPECT_EQ(mm::Carrier::Wifi, b.run(mm::kCableHoldMs - 1000));
+  EXPECT_EQ(0, b.stops) << "a cable that has only just come back must not cost a working link";
+  EXPECT_TRUE(b.wifiRunning);
+  EXPECT_EQ("the cable carries, wifi stops in 1 s", b.note());
+
+  EXPECT_EQ(mm::Carrier::Cable, b.run(1000));
+  EXPECT_EQ(1, b.stops) << "and once the cable has held it, wifi is not left up";
+  EXPECT_FALSE(b.wifiRunning);
+  EXPECT_EQ("the cable carries, wifi stopped", b.note());
+}
+
+TEST(TheChoice, ALinkWithNoAddressIsWaitedForAndThenWifiStarts) {
+  TwoLinks b;
+  b.facts.wifiConfigured = true;
+  b.plugIn();  // a link, and DHCP has not answered
+  // The wait starts on the first pass that sees the link; from there it is exact.
+  ASSERT_EQ(mm::Carrier::Nothing, b.step());
+
+  EXPECT_EQ(mm::Carrier::Nothing, b.run(mm::kCableAddressWaitMs - 1000));
+  EXPECT_EQ(0, b.starts) << "DHCP may still answer: " << b.note();
+  EXPECT_EQ("the cable has a link and no address, 1 s before wifi starts", b.note());
+
+  b.run(1000);
+  EXPECT_EQ(1, b.starts) << "and past the wait the cable is given up on";
+  EXPECT_EQ("the cable has a link and no address, and wifi was started", b.note());
+  b.wifiJoins();
+  EXPECT_EQ(mm::Carrier::Wifi, b.step());
+
+  // And if DHCP answers late after all, the cable takes it back - after the hold.
+  b.addressArrives();
+  EXPECT_EQ(mm::Carrier::Wifi, b.run(mm::kCableHoldMs - 1000));
+  EXPECT_EQ(mm::Carrier::Cable, b.run(2000));
+  EXPECT_EQ(1, b.stops);
+}
+
+TEST(TheChoice, AnAddressLostWithTheLinkStillUpIsWaitedForTheSameWay) {
+  TwoLinks b;
+  b.facts.wifiConfigured = true;
+  b.plugIn();
+  b.addressArrives();
+  ASSERT_EQ(mm::Carrier::Cable, b.run(30000));
+
+  b.addressLost();  // the lease went and the switch is still there
+  EXPECT_EQ(mm::Carrier::Nothing, b.run(mm::kCableAddressWaitMs - 1000));
+  EXPECT_EQ(0, b.starts) << "a renewal is worth the same wait a first lease is";
+  b.run(2000);
+  EXPECT_EQ(1, b.starts);
+  b.wifiJoins();
+  EXPECT_EQ(mm::Carrier::Wifi, b.step());
+}
+
+TEST(TheChoice, ACableThatFlapsCostsTheBoardNeitherLink) {
+  TwoLinks b;
+  b.facts.wifiConfigured = true;
+  b.settle();
+  b.run(1000);
+  b.wifiJoins();
+  ASSERT_EQ(mm::Carrier::Wifi, b.step());
+
+  // Three seconds of cable, out again, three more: the hold is never reached, so WiFi is never
+  // stopped and the board never has a moment with no link at all.
+  for (int i = 0; i < 4; i++) {
+    b.plugIn();
+    b.addressArrives();
+    EXPECT_EQ(mm::Carrier::Wifi, b.run(3000)) << "pass " << i;
+    b.pullOut();
+    EXPECT_EQ(mm::Carrier::Wifi, b.run(3000)) << "pass " << i;
+  }
+  EXPECT_EQ(0, b.stops);
+  EXPECT_EQ(1, b.starts);
+}
+
+TEST(TheChoice, WifiIsNeverStartedWhileTheCableCarriesWhateverTheCableDidBefore) {
+  // Every order a cable can come up in, run for two minutes: as long as it is carrying at the
+  // end, WiFi is down. This is the criterion as a loop rather than as one row.
+  for (int order = 0; order < 3; order++) {
+    TwoLinks b;
+    b.facts.wifiConfigured = true;
+    if (order == 1) b.settle();
+    if (order == 2) {
+      b.plugIn();  // a link first, then the address, inside the wait
+      b.run(5000);
+    }
+    b.plugIn();
+    b.addressArrives();
+    EXPECT_EQ(mm::Carrier::Cable, b.run(120000)) << "order " << order;
+    EXPECT_FALSE(b.wifiRunning) << "order " << order << ": " << b.note();
+    EXPECT_EQ(0, b.starts) << "order " << order;
+  }
+}
+
+TEST(TheChoice, WifiCarriesWhileBothAreUpBecauseTheStationHasTheHigherRoutePriority) {
+  // Not a preference: the ESP-IDF gives WIFI_STA_DEF route_prio 100 and ETH_DEF 50, so while both
+  // netifs are up the station is what packets leave by. The carrier says so rather than guessing.
+  EXPECT_EQ(mm::Carrier::Wifi, mm::LinkChoice::carrier(true, true));
+  EXPECT_EQ(mm::Carrier::Cable, mm::LinkChoice::carrier(true, false));
+  EXPECT_EQ(mm::Carrier::Wifi, mm::LinkChoice::carrier(false, true));
+  EXPECT_EQ(mm::Carrier::Nothing, mm::LinkChoice::carrier(false, false));
+  EXPECT_STREQ("the cable", mm::LinkChoice::carrierWord(mm::Carrier::Cable));
+  EXPECT_STREQ("wifi", mm::LinkChoice::carrierWord(mm::Carrier::Wifi));
+  EXPECT_STREQ("nothing", mm::LinkChoice::carrierWord(mm::Carrier::Nothing));
+}
+
+TEST(TheChoice, TheTwoWaitsAreTheNamedConstantsAndNothingSetsThem) {
+  EXPECT_EQ(30000u, mm::kCableAddressWaitMs) << "a managed switch's spanning tree can hold a port 30 s";
+  EXPECT_EQ(10000u, mm::kCableHoldMs) << "past an auto-negotiation, and short enough to watch";
+  // No key chooses, and there is nothing to set: the settings table has no eth key at all.
+  const std::string keys = readFile(fs::path(PROJECT_DIR) / "src/settings/Keys.cpp");
+  ASSERT_FALSE(keys.empty());
+  EXPECT_EQ(std::string::npos, keys.find("\"eth.")) << "the cable is not configured; it is plugged in";
+}
+
+TEST(TheChoice, TheRuleItselfHasNoHardwareInIt) {
+  // The whole point of the header: a Heltec includes it from nowhere and a host test drives every
+  // row. If this ever fails, the rule has grown a dependency and both of those stop being true.
+  const std::string rule = readFile(fs::path(PROJECT_DIR) / "src/net/LinkChoice.h");
+  ASSERT_FALSE(rule.empty()) << "src/net/LinkChoice.h could not be read";
+  for (const char* forbidden : {"include <Arduino.h>", "include <WiFi.h>", "include <ESP32_CH390.h>",
+                                "include <esp_netif.h>", "include \"net/EthLink.h\"",
+                                "include \"net/WifiLink.h\"", "include \"Link.h\""}) {
+    EXPECT_EQ(std::string::npos, rule.find(forbidden)) << forbidden;
+  }
+  // The three it does include are the C++ library's, and there are no others.
+  EXPECT_EQ(3u, occurrences(rule, "#include ")) << "the rule needs <cstddef>, <cstdint> and <cstdio> and nothing else";
+  EXPECT_NE(std::string::npos, rule.find("#include <cstddef>"));
+  EXPECT_NE(std::string::npos, rule.find("#include <cstdint>"));
+  EXPECT_NE(std::string::npos, rule.find("#include <cstdio>"));
+  // And it is header-only, so there is no .cpp of it in any board's build.
+  EXPECT_FALSE(fs::exists(fs::path(PROJECT_DIR) / "src/net/LinkChoice.cpp"));
+}
+
+// ---- and the board's half of it, as a walk over src/main.cpp ---------------------------------
+
+TEST(TheWiring, TheCableAndTheChoiceAreInTheM7sImageAndNoOthers) {
+  const std::string ini = readFile(fs::path(PROJECT_DIR) / "platformio.ini");
+  ASSERT_FALSE(ini.empty());
+  // The define that puts the files in an image, and the library that is linked into it: both in
+  // [env:thinknode_m7] and nowhere else.
+  EXPECT_EQ(1u, occurrences(ini, "-D MESHMASTER_ETH_CH390")) << "one environment defines it";
+  EXPECT_EQ(1u, occurrences(ini, "${libs.ethernet}\n")) << "one environment takes the library";
+  // The section headers themselves: both names are mentioned in comments higher up the file, so
+  // the newline either side is what makes these the sections and not a sentence about them.
+  const size_t m7 = ini.find("\n[env:thinknode_m7]\n");
+  const size_t native = ini.find("\n[env:native]\n");
+  ASSERT_NE(std::string::npos, m7);
+  ASSERT_NE(std::string::npos, native);
+  const size_t define = ini.find("-D MESHMASTER_ETH_CH390");
+  const size_t linked = ini.find("${libs.ethernet}\n", m7);
+  EXPECT_GT(define, m7) << "the define is in the M7's environment";
+  EXPECT_LT(define, native);
+  EXPECT_GT(linked, m7);
+  EXPECT_LT(linked, native);
+
+  // The two files guard themselves as well, so a glob that picked them up compiles nothing.
+  const std::string eth = readFile(fs::path(PROJECT_DIR) / "src/net/EthLink.cpp");
+  ASSERT_FALSE(eth.empty());
+  EXPECT_NE(std::string::npos, eth.find("#ifdef MESHMASTER_ETH_CH390"));
+  const std::string header = readFile(fs::path(PROJECT_DIR) / "src/net/EthLink.h");
+  EXPECT_NE(std::string::npos, header.find("#ifdef MESHMASTER_ETH_CH390"));
+}
+
+TEST(TheWiring, TheMainLoopAsksTheChoiceAfterBothLinksHaveHadTheirPass) {
+  const std::string main = readFile(fs::path(PROJECT_DIR) / "src/main.cpp");
+  ASSERT_FALSE(main.empty());
+  const std::string loop = functionBody(main, "\nvoid loop() {");
+  ASSERT_FALSE(loop.empty());
+  const size_t cable = loop.find("eth.loop();");
+  const size_t radio = loop.find("wifi.loop();");
+  const size_t chosen = loop.find("chooseTheLink();");
+  const size_t carried = loop.find("the_link.loop();");
+  ASSERT_NE(std::string::npos, cable) << "the cable is never pumped";
+  ASSERT_NE(std::string::npos, chosen) << "nothing chooses between the two links";
+  EXPECT_LT(cable, chosen) << "the choice reads facts the cable's own pass set";
+  EXPECT_LT(radio, chosen);
+  EXPECT_LT(chosen, carried) << "the carrying link is read after the choice has handed it over";
+
+  // The choice starts and stops WiFi, and hands over whichever interface is up.
+  const std::string choose = functionBody(main, "\nvoid chooseTheLink() {");
+  ASSERT_FALSE(choose.empty()) << "src/main.cpp has no chooseTheLink()";
+  EXPECT_NE(std::string::npos, choose.find("the_choice.decide(the_facts, millis())"));
+  EXPECT_NE(std::string::npos, choose.find("wifi.start();"));
+  EXPECT_NE(std::string::npos, choose.find("wifi.stop();"));
+  EXPECT_NE(std::string::npos, choose.find("mm::LinkChoice::carrier(eth.up(), wifi.up())"));
+  EXPECT_NE(std::string::npos, choose.find("the_link.use(link);")) << "a change of carrier is a new link above";
+  EXPECT_NE(std::string::npos, choose.find("LOG_I(\"link: %s\", line)")) << "and one log line";
+}
+
+TEST(TheWiring, StatusSaysTheCableTheWifiAndWhichCarriesAndABoardWithOnePortIsUnchanged) {
+  const std::string main = readFile(fs::path(PROJECT_DIR) / "src/main.cpp");
+  ASSERT_FALSE(main.empty());
+  const std::string body = functionBody(main, "\nvoid printStatus(Stream& out) {");
+  ASSERT_FALSE(body.empty());
+  EXPECT_NE(std::string::npos, body.find("out.printf(\"cable     %s\\r\\n\", line);"));
+  EXPECT_NE(std::string::npos, body.find("out.printf(\"link      %s\\r\\n\", line);"));
+  // The `wifi` line twice: the WiFi link's own on a board with a cable, and the carrying link's -
+  // which is the same words - on a board with one port, so that line does not move on a Heltec.
+  EXPECT_EQ(2u, occurrences(body, "out.printf(\"wifi      %s\\r\\n\", line);"));
+  EXPECT_NE(std::string::npos, body.find("the_link.describe(line, sizeof line);"));
+  EXPECT_NE(std::string::npos, body.find("wifi.describe(line, sizeof line);"));
+  EXPECT_NE(std::string::npos, body.find("eth.describe(line, sizeof line);"));
 }
 
 int main(int argc, char** argv) {

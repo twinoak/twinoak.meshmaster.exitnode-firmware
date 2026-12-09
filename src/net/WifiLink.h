@@ -5,6 +5,11 @@
 // that carries and never this class. What stays this class's own is WiFi's own: the `wifi`
 // command's scan, the `wifi.*` keys and the `reconfigure()` a `set wifi.*` calls.
 //
+// On a board that also has a cable (src/net/EthLink.h) WiFi is **the fallback**: it runs only
+// while the cable cannot carry, started and stopped by the rule in src/net/LinkChoice.h, so that
+// one interface is up at a time. `start()` and `stop()` are that, and nothing else calls them - a
+// board with one network port never leaves the state machine below.
+//
 // The passphrase is read from NVS into a stack buffer for the one call that needs it and wiped
 // after; the driver's own habit of persisting credentials in its NVS namespace is turned off
 // (WiFi.persistent(false)), so the one copy on flash is the settings store's. `status` shows the
@@ -35,6 +40,7 @@ class WifiLink final : public Link {
     Connecting,  // an attempt is running
     Connected,
     Waiting,     // between attempts, backing off
+    Stopped,     // wifi.ssid is set and WiFi is deliberately not running: the cable carries
   };
 
   void begin(SettingsStore& settings);
@@ -42,6 +48,18 @@ class WifiLink final : public Link {
 
   // After `set wifi.*`: drop the link and start over with the new values.
   void reconfigure();
+
+  // **The fallback, started and stopped by the choice** (src/net/LinkChoice.h, task p1.28-83). On
+  // a board with a cable WiFi runs only while the cable cannot carry, so that one interface is up
+  // at a time and there is one route; on a board with no cable nothing ever calls these and WiFi
+  // is what it always was. `stop()` is **not** a drop (src/net/Link.h): the link did not fall, it
+  // was put down, so `drops()` keeps meaning connections that fell under this board.
+  void start();
+  void stop();
+  // Whether WiFi is wanted and has somewhere to go: `wifi.ssid` is set and `stop()` is not in
+  // force. `configured()` is the key alone, which is what the choice asks.
+  bool running() const { return state_ != State::Off && state_ != State::Stopped; }
+  bool configured() const { return ssid_[0] != '\0'; }
 
   State state() const { return state_; }
   bool up() const override { return state_ == State::Connected; }
@@ -91,6 +109,9 @@ class WifiLink final : public Link {
   uint16_t attempts_ = 0;
   uint16_t connects_ = 0;
   uint16_t drops_ = 0;
+  // Whether WiFi is wanted at all. True on a board with no cable, for ever: nothing but
+  // `start()`/`stop()` moves it, and only the choice on a board with two links calls those.
+  bool wanted_ = true;
   bool edge_ = false;
 };
 

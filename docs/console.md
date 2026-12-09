@@ -217,8 +217,8 @@ wifi      off, wifi.ssid is unset, mac 34:85:18:1a:2b:3c, name meshmaster-2b3c
 ```
 
 This is the line of **the link that carries** (`src/net/Link.h`, task p1.28-82),
-and on both Heltecs that is WiFi and nothing else, so the line is word for word
-what it was. What `connects` and `drops` count, here and in the heartbeat's
+and on a board with one network port — both Heltecs — that is WiFi and nothing
+else, so the line is word for word what it was. What `connects` and `drops` count, here and in the heartbeat's
 `wifiReconnects` (`errors`, and the exit node's page), is now connections of
 **any** kind of link: a WiFi network joined, and from task p1.28-83 a cable that
 came up or a change from one of the two to the other. `wifiReconnects` is the
@@ -242,6 +242,65 @@ back under the same name after a reflash, an `erase confirm` or an update. And
 the address is the chip's own, burnt in at the factory — this firmware sets no
 MAC, and a native test walks `src/` and `lib/` for every call that would
 ([`README.md`](../README.md), *Rails that hold in every task*).
+
+### The `cable` and `link` lines, on a board with an Ethernet port
+
+A ThinkNode M7 has a CH390 Ethernet port with PoE, so `status` on that board has
+three lines about its network where a Heltec has one:
+
+```
+cable     connected, 100 Mbit/s full duplex, 192.168.1.31 (1 connects, 0 drops), mac 36:85:18:1a:2b:3d, name meshmaster-2b3c
+wifi      stopped, Twinoak is the fallback and the cable carries (0 connects, 0 drops), mac 34:85:18:1a:2b:3c, name meshmaster-2b3c
+link      the cable carries (1 connects, 0 drops); the cable carries, wifi stopped
+```
+
+**`cable`** is the port: a link, its speed and duplex, the address DHCP gave it,
+how many times it has come up and how many of those fell, its own MAC and the
+board's name. The states it can be in are `no cable` (nothing plugged in, or
+nothing at the other end), `cable, 100 Mbit/s full duplex, waiting for an
+address` (a link, and DHCP has not answered yet), `connected`, and
+`not found (the CH390 did not start)` — which is a board whose Ethernet chip did
+not answer at boot and which is then a board with no cable at all.
+
+**`wifi`** is the WiFi link's own line, in the same words it has on a Heltec,
+with one state more: `stopped`, which is WiFi deliberately down because the cable
+carries. `wifi.ssid` and `wifi.pass` still do what they do, and `wifi` still
+scans; the board simply does not join while it has a cable.
+
+**`link`** is which of the two carries, the board's own connect and drop counts —
+the ones the heartbeat's `wifiReconnects` is one less than — and what the rule is
+doing. **Cable first, WiFi fallback**, and there is no key for any of it:
+
+- the cable carries whenever it has a link **and** an address;
+- WiFi is started only while the cable cannot carry and `wifi.ssid` is set, and
+  is stopped when the cable carries again. **One interface is up at a time**, so
+  there is one route and one set of name servers and no question of which link a
+  packet took — falling back therefore takes as long as joining WiFi takes;
+- a cable with a link and no address is waited **30 seconds** before WiFi is
+  started (a managed switch's spanning tree can hold a freshly linked port that
+  long before a DHCP reply can get through), and a cable that got its address
+  back holds it **10 seconds** before WiFi is stopped (so that a switch being
+  restarted does not cost the board the link that is working);
+- for the first five seconds of a boot the `link` line says *the cable has not
+  answered yet*: the Ethernet driver asks the chip for a link on a two-second
+  timer, so until then *no cable* and *not asked yet* look the same and nothing
+  is started on the cable's account.
+
+Every change of carrier is one line in the log — `link: the cable carries (1
+connects, 0 drops); …` — and is a **new connection** to everything above the
+network: the kept TLS connection to meshmaster.dk is dropped and made again, the
+clock asks the network for the time again, and the observer's broker sessions are
+told. That is the same thing a WiFi link that fell and came back has always been.
+
+**The port's MAC is not the station's.** The cable's address is the one the chip
+derives for Ethernet — the eFuse address with its last byte plus one and the
+locally-administered bit set — so an M7 appears in a router's lease list under
+**one name and two addresses**, one per link. A reservation for the cable is made
+by the `cable` line's MAC and a reservation for WiFi by the `wifi` line's.
+Neither is settable: this firmware sets no MAC on either link.
+
+A board with no Ethernet port prints neither of these lines and is unchanged.
+
 
 The name is handed to the network before the board asks for an address, so the
 first DHCP request already carries it. Two boards on one network are therefore
