@@ -1,9 +1,14 @@
 // WiFi, station mode, from the settings: join, and rejoin with backoff when the link drops.
 //
+// One `Link` (src/net/Link.h, task p1.28-82), and for a Heltec the only one: everything above the
+// network - the server's client, the observer, the trial, the fetch, the clock - holds the link
+// that carries and never this class. What stays this class's own is WiFi's own: the `wifi`
+// command's scan, the `wifi.*` keys and the `reconfigure()` a `set wifi.*` calls.
+//
 // The passphrase is read from NVS into a stack buffer for the one call that needs it and wiped
 // after; the driver's own habit of persisting credentials in its NVS namespace is turned off
 // (WiFi.persistent(false)), so the one copy on flash is the settings store's. `status` shows the
-// state in full and the OLED's second line shows `connected()` as one word; `wifi` scans.
+// state in full and the OLED's second line shows `up()` as one word; `wifi` scans.
 //
 // The board announces itself to the network as `meshmaster-` and the last four hex digits of its
 // station MAC (src/net/Hostname.h, task p1.22-74), and `status` prints the name beside the address
@@ -18,11 +23,12 @@
 #include <cstdint>
 
 #include "net/Hostname.h"
+#include "net/Link.h"
 #include "settings/Store.h"
 
 namespace mm {
 
-class WifiLink {
+class WifiLink final : public Link {
  public:
   enum class State : uint8_t {
     Off,         // wifi.ssid is unset
@@ -38,15 +44,16 @@ class WifiLink {
   void reconfigure();
 
   State state() const { return state_; }
-  bool connected() const { return state_ == State::Connected; }
+  bool up() const override { return state_ == State::Connected; }
 
   // True once for every new connection - the edge the clock and the server client act on.
-  bool takeConnectedEdge();
+  bool takeConnectedEdge() override;
 
-  // How many links there have been, and how many dropped: the heartbeat's `wifiReconnects` is
-  // one less than the first, which is the number of times this board had to find the net again.
-  uint16_t connects() const { return connects_; }
-  uint16_t drops() const { return drops_; }
+  // How many WiFi links there have been, and how many dropped. The heartbeat's `wifiReconnects`
+  // is one less than the count the *carrying* link keeps of links of every kind
+  // (src/net/Link.h), which these two are added to while WiFi is the link that carries.
+  uint32_t connects() const override { return connects_; }
+  uint32_t drops() const override { return drops_; }
 
   // This board's station address, and the name it announces to the network: `aa:bb:cc:dd:ee:ff`
   // and `meshmaster-eeff` (src/net/Hostname.h, task p1.22-74). Both are the chip's - nothing
@@ -58,7 +65,7 @@ class WifiLink {
 
   // One line for `status`, e.g. "connected to Twinoak, 192.168.1.20, rssi -61 dBm (1 connects,
   // 0 drops), mac 34:85:18:1a:2b:3c, name meshmaster-2b3c".
-  void describe(char* out, size_t cap) const;
+  void describe(char* out, size_t cap) const override;
 
   // `wifi`: a blocking scan (a few seconds), one line per network, then the state.
   void scan(Stream& out);

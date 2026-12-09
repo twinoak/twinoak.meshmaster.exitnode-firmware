@@ -156,12 +156,11 @@ uint32_t parseRetryAfter(const String& value) {
 
 const char* AgentClient::rootName(Root r) { return r == Root::IsrgRootX1 ? "ISRG Root X1" : "the core's bundle"; }
 
-void AgentClient::begin(SettingsStore& settings, AgentClock& clock, WifiLink& wifi, const char* agentVersion) {
+void AgentClient::begin(SettingsStore& settings, AgentClock& clock, Link& link, const char* agentVersion) {
   settings_ = &settings;
   clock_ = &clock;
-  wifi_ = &wifi;
+  link_ = &link;
   version_ = agentVersion;
-  linkConnectsSeen_ = wifi.connects();
   // The HTTP client outlives every call (one connection, kept: KeepAlive.h); the TLS client
   // under it is made at each handshake, in exchange(). The timeouts are what every call had.
   if (http_ == nullptr) {
@@ -181,10 +180,10 @@ void AgentClient::begin(SettingsStore& settings, AgentClock& clock, WifiLink& wi
 
 IUplink::LinkState AgentClient::link() const {
   LinkState state;
-  if (wifi_ == nullptr) return state;
-  state.up = wifi_->connected();
-  state.connects = wifi_->connects();
-  state.drops = wifi_->drops();
+  if (link_ == nullptr) return state;
+  state.up = link_->up();
+  state.connects = link_->connects();
+  state.drops = link_->drops();
   return state;
 }
 
@@ -331,12 +330,12 @@ int AgentClient::request(Root root, const char* method, const char* path, const 
   bodyLen = 0;
   tlsError = 0;
 
-  // A WiFi link remade since the last call: the kept connection went with the old one, and
-  // dropping it here is cheaper than letting a request find out.
-  if (wifi_ != nullptr && wifi_->connects() != linkConnectsSeen_) {
-    linkConnectsSeen_ = wifi_->connects();
-    if (line_.kept()) LOG_I("uplink: the WiFi link was remade; the kept connection goes with it");
-    line_.drop(*this);
+  // A link remade since the last call, of whatever kind - a WiFi network rejoined, or a change
+  // from one link to another: the kept connection went with the old one, and dropping it here is
+  // cheaper than letting a request find out. The rule is KeepAlive's, and the host drives it
+  // (test/test_link).
+  if (link_ != nullptr && line_.linkRemade(*this, link_->connects())) {
+    LOG_I("uplink: the link was remade; the kept connection goes with it");
   }
 
   pending_ = Pending();

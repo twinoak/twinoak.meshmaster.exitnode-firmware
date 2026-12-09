@@ -81,6 +81,19 @@ Attempt KeepAlive::call(Transport& t, Root root, uint32_t nowEpoch) {
   return a;
 }
 
+bool KeepAlive::linkRemade(Transport& t, uint32_t connects) {
+  if (!linkSeen_) {
+    linkSeen_ = true;
+    linkConnects_ = connects;
+    return false;
+  }
+  if (connects == linkConnects_) return false;
+  linkConnects_ = connects;
+  const bool wasKept = kept_;
+  drop(t);
+  return wasKept;
+}
+
 void KeepAlive::drop(Transport& t) {
   t.close();
   if (kept_) why_ = Why::Dropped;

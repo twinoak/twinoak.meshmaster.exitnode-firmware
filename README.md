@@ -342,7 +342,7 @@ identity  7f3a9c02e1b44d9a0f6c2b7d8e9a1c3f5d7b9e0a2c4e6f8a0b1c2d3e4f5a6b7c
 radio     869.618 MHz, bw 62.5 kHz, sf 8, cr 8, tx 22 dBm; companion role, no repeat; receiver reset every 4 s
 frames    rx 3 (advert 2, grp-txt 1, txt 0, ack 0, path 0, trace 0, other 0), tx 0, noise floor -112 dBm, frame log off
 wifi      off, wifi.ssid is unset, mac 34:85:18:1a:2b:3c, name meshmaster-2b3c
-time      no time (sntp not started, no wifi)
+time      no time (sntp not started, no link)
 server    not configured (meshmaster.token unset)
 flood     scope dk, answered scoped 0 / unscoped 0 / none 0 since boot; the second flood of a transaction goes unscoped
 observer  off: no slot configured (set mqtt1.preset ...); slot 1 none (preset is none); 3 frame(s) heard while off
@@ -581,11 +581,13 @@ else:
   terminator sent even when the sequence dies (`lib/agent-core/include/agent/ConfigApply.h`).
 - **Error counters** `overheard` (frames of the mesh's own chat this board
   discarded unread — a large number is a busy public channel, not a fault),
-  `wifiReconnects`, `httpFailures`, `observationsDropped` (adverts the RAM
-  ring had to drop because the server or WiFi was away), `resultsDropped` (the
-  same for job results) and `reboots` (restarts this firmware asked for
-  itself, because the server had been unreachable against a live WiFi link for
-  an hour and a half). `errors` on the console prints all six with the
+  `wifiReconnects` (the name on the wire, and since task p1.28-82 the count of
+  connections of **any** kind of link — a cable that came up, a WiFi network
+  that was joined, a change from one to the other), `httpFailures`,
+  `observationsDropped` (adverts the RAM ring had to drop because the server or
+  the link was away), `resultsDropped` (the same for job results) and `reboots`
+  (restarts this firmware asked for itself, because the server had been
+  unreachable against a live link for an hour and a half). `errors` on the console prints all six with the
   counters that never leave the board beside them, and `reboots` says why each
   restart happened.
 
@@ -787,7 +789,7 @@ reading.
 - **A new firmware is kept only when it has reached the server.** An image
   switched to runs **on trial** for ten minutes from its boot, and it is kept
   only when all three of these have been seen in that one boot: the mesh
-  started, the WiFi joined with the clock set off the network, and a heartbeat
+  started, the link up with the clock set off the network, and a heartbeat
   answered `2xx`. Then, and at no moment before, it is marked valid. Ten
   minutes without them — or a crash, the watchdog or a power cut during
   them — and the old image runs again without anybody's help: the bootloader
@@ -819,9 +821,9 @@ reading.
   ran out while it waited is not put on the air at all. Every bound has a
   native test (`test/test_buffers`), and so has every answer the server can
   give and the wait it earns (`test/test_server_policy`): a 503 that carries
-  `Retry-After` is believed to the second, and once WiFi is up and the clock
-  came off the network the backoff stops doubling at **two minutes**, because
-  then the only thing not answering is the server.
+  `Retry-After` is believed to the second, and once the link is up and the
+  clock came off the network the backoff stops doubling at **two minutes**,
+  because then the only thing not answering is the server.
 - **No function of ours puts more than 1 024 bytes on the stack, and the board
   says how much of the loop task's is left.** Everything `setup()` and `loop()`
   do runs on one FreeRTOS task — the console's command, the mesh, the agent's

@@ -72,7 +72,7 @@ enum class Why : uint8_t {
   ServerClosed,  // the client saw it closed before the call (the server's idle timeout, or the link)
   CallFailed,    // the last call failed, and a failed call keeps nothing
   RootChanged,   // the call wanted the other root
-  Dropped,       // drop(): the URL or the token changed, or the WiFi link was remade
+  Dropped,       // drop(): the URL or the token changed, or the link was remade
   NotKept        // the server answered and closed (`Connection: close`)
 };
 
@@ -81,9 +81,19 @@ class KeepAlive {
   // One call, under the rules above. `nowEpoch` is what `keptSince()` remembers.
   Attempt call(Transport& t, Root root, uint32_t nowEpoch);
 
-  // Drop the kept connection on purpose: the URL or the token changed, or the WiFi link was
-  // remade under it.
+  // Drop the kept connection on purpose: the URL or the token changed, or the link was remade
+  // under it.
   void drop(Transport& t);
+
+  // The link under the connection was remade (src/net/Link.h: `connects` is `Link::connects()`,
+  // the count of connections of any kind this board has had). A kept connection went with the
+  // old link, so it is dropped here rather than left for a request to find out - and dropping it
+  // is cheaper than the fifteen seconds a request on a dead session costs.
+  //
+  // Answers whether there *was* one to drop, which is the only thing the log has to say about it.
+  // The first call only remembers the count: nothing is kept before the first call anyway, and a
+  // board whose link came up before its first request has not had a link remade under it.
+  bool linkRemade(Transport& t, uint32_t connects);
 
   bool kept() const { return kept_; }
   Root keptRoot() const { return keptRoot_; }
@@ -105,6 +115,8 @@ class KeepAlive {
   Counters counters_;
   bool lastHandshook_ = false;
   bool lastReopened_ = false;
+  uint32_t linkConnects_ = 0;  // Link::connects() when linkRemade() last looked
+  bool linkSeen_ = false;
 };
 
 }  // namespace uplink

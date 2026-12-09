@@ -10,7 +10,7 @@
 // help.
 //
 //   the three     1. the mesh started;
-//                 2. the WiFi joined and the clock was set from the network;
+//                 2. the link came up and the clock was set from the network;
 //                 3. a heartbeat was answered 2xx.
 //
 //                 All three seen in that one boot and the image is marked valid - then, and at
@@ -158,12 +158,12 @@ class BootSlots {
 };
 
 // The trial's three conditions, each a plain reading of something that already exists on the
-// board: the mesh, the WiFi and the clock, and the agent loop's heartbeat.
+// board: the mesh, the link (src/net/Link.h) and the clock, and the agent loop's heartbeat.
 class TrialConditions {
  public:
   virtual ~TrialConditions() {}
   virtual bool meshStarted() const = 0;
-  virtual bool linkAndClock() const = 0;   // WiFi joined **and** the clock set from the network
+  virtual bool linkAndClock() const = 0;   // the link up **and** the clock set from the network
   virtual bool heartbeatAnswered() const = 0;
 };
 

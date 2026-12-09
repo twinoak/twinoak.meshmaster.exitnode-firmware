@@ -12,10 +12,11 @@
 // library of its own - `lib/agent-core/`, reached as `<agent/...>` - and what is left under
 // `src/` is this board:
 //   agent/      the TLS client and the root it verifies against (AgentClient.h, TlsRoots.h):
-//               the WiFi end of the uplink seam, and all that is left here of agent/
+//               the board's end of the uplink seam, and all that is left here of agent/
 //   settings/   the key table (host-portable) and the NVS store
 //   console/    the line parser (host-portable) and the console that acts on it
-//   net/        WiFi with backoff, the clock (SNTP, the server as fallback), and since task
+//   net/        the link seam everything above the network holds (Link.h, task p1.28-82), WiFi
+//               with backoff behind it, the clock (SNTP, the server as fallback), and since task
 //               p1.7-27 the MQTT client the observer's broker connections run on (esp-mqtt)
 //   platform/   the Arduino-on-ESP32 end of the platform seam: millis, delay, random, the heap,
 //               the reboot for health
@@ -56,6 +57,7 @@
 #include "mesh/AgentMesh.h"
 #include "mesh/Receiver.h"
 #include "net/Clock.h"
+#include "net/Link.h"
 #include "net/MqttClient.h"
 #include "net/WifiLink.h"
 #include "observer/Observer.h"
@@ -98,6 +100,15 @@ namespace {
 
 mm::SettingsStore settings;
 mm::WifiLink wifi;
+// The link that carries, and the only thing above the network that anything else here reads
+// (src/net/Link.h, task p1.28-82). One link on a Heltec, and `setup()` gives it that one; task
+// p1.28-83 gives it a cable beside it and the rule for which of the two carries.
+//
+// `the_link` and not `link`, in the same habit as `the_mesh` below: POSIX declares
+// `int link(const char*, const char*)` in <unistd.h>, which Arduino.h drags in, and a global
+// called `link` is ambiguous with it in `setup()` and `loop()` - which are the two functions of
+// this file that are not inside the anonymous namespace.
+mm::CarryingLink the_link;
 mm::AgentClock agentClock;
 mm::Esp32Platform platform(agentClock);
 mm::AgentClient server;
@@ -213,12 +224,12 @@ mm::AddSlotResult addTheSecondSlot() {
 }
 
 // The trial's three conditions (task p1.15-60, deliverable 2), each a plain reading of something
-// this file already has: the mesh started, the WiFi joined and the clock came off the network,
+// this file already has: the mesh started, the link came up and the clock came off the network,
 // and a heartbeat was answered 2xx. Nothing is measured here that is not measured anyway.
 class TrialNow final : public mm::update::TrialConditions {
  public:
   bool meshStarted() const override { return radio_ok; }
-  bool linkAndClock() const override { return wifi.connected() && agentClock.fromNetwork(); }
+  bool linkAndClock() const override { return the_link.up() && agentClock.fromNetwork(); }
   // Since task p1.15-61 this is not simply *a heartbeat was answered*: while an ask from the
   // server is in hand it is a heartbeat that **carried `step` `proving`** and was answered 2xx,
   // which is what the server reads as *the new firmware has reached me with its token*
@@ -289,7 +300,7 @@ class AskTableNow final : public mm::update::AskTable {
 
 class AskFetchNow final : public mm::update::AskFetch {
  public:
-  bool ready() const override { return fetcherReady && server.configured() && wifi.connected(); }
+  bool ready() const override { return fetcherReady && server.configured() && the_link.up(); }
   bool start(const char* base) override { return fetcherReady && fetcher.start(base, millis()); }
   bool running() const override { return fetcher.running(); }
   const mm::update::FetchResult& result() const override { return fetcher.result(); }
@@ -524,7 +535,7 @@ void printStatus(Stream& out) {
     out.println("radio     init failed: no identity, nothing received");
   }
 
-  wifi.describe(line, sizeof line);
+  the_link.describe(line, sizeof line);
   out.printf("wifi      %s\r\n", line);
   agentClock.describe(line, sizeof line);
   out.printf("time      %s\r\n", line);
@@ -1055,7 +1066,7 @@ void pumpDuringAJob() {
   // And the observer's queues and events (task p1.7-27): the frames heard during a long job go
   // to the brokers as they are heard, rather than piling up in a two-kilobyte queue - and what
   // the uplink's calls inside the job cost (task p1.8-31).
-  observer.setLinkUp(wifi.connected());
+  observer.setLinkUp(the_link.up());
   handUplinkToObserver();
   observer.loop();
   // And the heartbeat that fell due while the job was waiting for the budget (task 06): a claim
@@ -1159,7 +1170,7 @@ void fillOled(char lines[mm::Oled::kLines][mm::Oled::kCols]) {
   state.hasTime = agentClock.hasTime();
   state.nowEpoch = agentClock.now();
 
-  state.wifiConnected = wifi.connected();
+  state.wifiConnected = the_link.up();
   state.online = agent.online();
 
   state.everHeartbeated = agent.everHeartbeated();
@@ -1287,11 +1298,12 @@ void setup() {
   }
 
   wifi.begin(settings);
-  server.begin(settings, agentClock, wifi, meshmaster_agent_version());
+  the_link.use(&wifi);  // the one link a Heltec has; task p1.28-83 gives an M7 a second
+  server.begin(settings, agentClock, the_link, meshmaster_agent_version());
   fillIdentity();
   // The runner and the loop on their three seams (agent/IMesh.h, IUplink.h, IPlatform.h):
-  // the mesh in this process, the WiFi client, and Arduino on this ESP32. The Heltec sets no job
-  // extension (IJobExtension.h).
+  // the mesh in this process, the client over whichever link carries, and Arduino on this ESP32.
+  // The Heltec sets no job extension (IJobExtension.h).
   jobs.begin(the_mesh, server, platform, &pumpDuringAJob);
   // The flood scope, before any job can put a packet on the air: the mesh's key and the runner's
   // rule (task p1.8-32).
@@ -1399,9 +1411,10 @@ void loop() {
   if (radio_ok) the_mesh.loop();
   rtc_clock.tick();
   wifi.loop();
+  the_link.loop();  // the carrying link reads the link under it: the counts and the edge below
   agentClock.loop();
 
-  if (wifi.takeConnectedEdge()) {
+  if (the_link.takeConnectedEdge()) {
     agentClock.startSntp();
     agent.onLinkUp();
   }
@@ -1414,7 +1427,7 @@ void loop() {
   // on tasks of their own). The uplink comes first: a call of its that failed for want of memory,
   // or dipped the heap under the floor, takes the highest slot down for ten minutes
   // (src/observer/Connection.h).
-  observer.setLinkUp(wifi.connected());
+  observer.setLinkUp(the_link.up());
   handUplinkToObserver();
   observer.loop();
 

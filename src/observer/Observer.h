@@ -97,7 +97,7 @@ class Observer : public RxTap, public observer::StatusSource, public observer::A
   // Every pass of the main loop: the connections' events, timers and queues, and the sweep's
   // next step - which may be one regions request and its wait, pumped through `pump` below.
   void loop();
-  // WiFi's state, every pass (WifiLink::connected()).
+  // The link's state, every pass (Link::up(), src/net/Link.h).
   void setLinkUp(bool up);
   // The MeshMaster uplink's call failed for want of memory (AgentClient::memoryFailures moved):
   // the highest slot gives way for ten minutes.

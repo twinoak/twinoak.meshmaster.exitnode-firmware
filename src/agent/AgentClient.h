@@ -1,7 +1,7 @@
-// The HTTPS client to meshmaster.dk: the WiFi implementation of the uplink seam (IUplink.h), with
-// the certificate chain verified.
+// The HTTPS client to meshmaster.dk: the board's implementation of the uplink seam (IUplink.h),
+// over whichever link carries (src/net/Link.h), with the certificate chain verified.
 //
-//   GET  /agent/v1/config             once per WiFi connection, for the budget and the clock
+//   GET  /agent/v1/config             once per link connection, for the budget and the clock
 //   POST /agent/v1/heartbeat          every pollIntervalS, the self-description of EXIT-NODES §5
 //   POST /agent/v1/observations       a batch of adverts heard, client id and all
 //   POST /agent/v1/jobs/claim         when the heartbeat says jobs are waiting (task 03)
@@ -27,16 +27,17 @@
 // One connection, kept (task p1.8-30). The WiFiClientSecure and the HTTPClient over it live
 // across calls: the handshake happens at the first call and again only when the connection is
 // gone - the server closed it (its idle timeout is about two minutes, measured), a call failed,
-// the WiFi link was remade, the root to verify against changed. The rules are KeepAlive.h's and
+// the link was remade, the root to verify against changed. The rules are KeepAlive.h's and
 // are tested on the host; what every call costs the heap is measured here and printed by
 // `status` (describeUplink), because a board whose memory is the constraint wants the number.
 //
 // The 120-a-minute ceiling of the server's `agent` rate-limit policy is kept on this side too
 // (RateLimit.h): a call that would break it is not made.
 //
-// Board-only: the URL and the token are NVS's (settings/Store.h), the link is WiFi's
-// (net/WifiLink.h), and the root the chain verified against is this file's business - the
-// library sees it as the one word `via` of a Call.
+// Board-only: the URL and the token are NVS's (settings/Store.h), the network is whichever link
+// carries (net/Link.h - WiFi on a Heltec, a cable or WiFi on a ThinkNode M7), and the root the
+// chain verified against is this file's business - the library sees it as the one word `via` of
+// a Call.
 
 #pragma once
 
@@ -47,7 +48,7 @@
 
 #include "KeepAlive.h"
 #include "net/Clock.h"
-#include "net/WifiLink.h"
+#include "net/Link.h"
 #include "settings/Store.h"
 #include "update/Fetch.h"
 
@@ -73,7 +74,7 @@ class AgentClient : public IUplink, private uplink::Transport {
     uint32_t atEpoch = 0;
   };
 
-  void begin(SettingsStore& settings, AgentClock& clock, WifiLink& wifi, const char* agentVersion);
+  void begin(SettingsStore& settings, AgentClock& clock, Link& link, const char* agentVersion);
 
   // After `set meshmaster.*`: re-read the URL, forget the last outcome, drop the kept connection.
   void reconfigure();
@@ -240,7 +241,7 @@ class AgentClient : public IUplink, private uplink::Transport {
 
   SettingsStore* settings_ = nullptr;
   AgentClock* clock_ = nullptr;
-  WifiLink* wifi_ = nullptr;
+  Link* link_ = nullptr;
   const char* version_ = "0.0.0-dev";
   char url_[kMaxValueLen + 1] = {0};
   bool tokenSet_ = false;
@@ -260,7 +261,6 @@ class AgentClient : public IUplink, private uplink::Transport {
   uplink::KeepAlive line_;
   Pending pending_;
   HeapCost cost_;
-  uint32_t linkConnectsSeen_ = 0;  // WifiLink::connects() at the last call: a change means the link was remade
 };
 
 }  // namespace mm
