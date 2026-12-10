@@ -39,3 +39,81 @@ Items for a later task of this phase are tagged with it. Only the reviewer ticks
 - [ ] **[after an update] The heap of a V3 with both broker slots up** on 0.7.9 and
   after (78's 16.9 kB): nothing has been read after an hour.
 - [ ] **[next] Tasks 72 to 74 are not reviewed line by line.**
+
+## Review of 81 to 85 (9 December, from the reports; the code was not read)
+
+All five as asked. Merged (#97 to #101), not released: 0.7.11 waits with four notes.
+1 110 native cases, three boards build. Nothing of the M7 has run on a board.
+
+**81, a third board.** Three deviations, none of substance: no key's range moved for the
+LR1110 (`radio.tx`'s -9..22 is valid on it), the board file is the pin's with LF endings,
+and `tools/pio/arduino_component.py` learned the variant's directory. Both Heltecs'
+generated configurations are byte for byte what they were.
+
+- The M7 runs at **240 MHz** where a Heltec runs at 80: upstream's block sets no clock.
+- `Serial` is UART0 and the board's socket is the ESP32-S3's own USB. Whether a prompt
+  comes out of that socket is the sheet's first question, and the rest depends on it. If
+  it does not, the answer is a change to `[env:thinknode_m7]` that nobody here can test.
+- No time until the network gives one: upstream's M7 starts no fallback clock.
+- A noise floor at -110 dBm is the LR1110 wrapper's failed read and not a quiet band.
+- A board name no profile knows gets the V3's profile.
+
+**82, a link is a link.** `lib/agent-core` untouched, no test edited, a Heltec 760 bytes
+larger. One word a person reads moved: `time` says `no link` where it said `no wifi`. No
+release-notes line, for the report's reason; agreed.
+
+- [ ] **[next] Three sentences still say WiFi:** `AgentLoop.cpp`'s reboot reason ends
+  `, wifi up`, and the OLED says `WiFi:` and `no wifi`. The panel's are wrong on no board
+  there is (the M7 has none); the reboot reason is wrong on an M7 on its cable.
+- What would show a regression on the first Heltec updated: `2 connects, 1 drops` after
+  a drop, `wifiReconnects` moving, both broker slots back, an update that ends
+  `committed`. The report's six steps are the walk.
+
+**83, the cable first.** The cable is a link behind 82's seam and the rule is one header
+with thirteen host tests. Nothing of the driver or the rule is in a Heltec's image (no
+symbol of either); a Heltec grew about 220 bytes, all of it `WifiLink`'s start and stop.
+The M7's image grew 38 kB. The licence was read at the commit and is in `README.md`.
+
+- **Three constants where two were asked:** 30 s for an address, 10 s before WiFi is
+  stopped once the cable carries again, and 5 s before *no cable* is believed at boot.
+  Agreed with the third: without it a cabled board with `wifi.ssid` set joins and drops
+  WiFi at every boot.
+- **While both are up WiFi carries,** by the ESP-IDF's own route priority, so `status`
+  names WiFi for the ten seconds of the hold. Right, and it is why only one is up.
+- **The library forwards its four Ethernet events shuffled** at the pinned commit.
+  Nothing here uses them: the netif is polled, as WiFi's is.
+- `gpio_install_isr_service(0)` is a line of ours the library needs; without it every
+  inbound frame waits up to a second.
+- [ ] **[offered] An issue at `liamcottle/ESP32-CH390`** about the shuffled events.
+  Thomas's to file, or to ask for.
+- [ ] **[later] WiFi stopped is not the radio off.** The station stays in STA mode, so a
+  cabled board pays its idle current. A bench figure first.
+- [ ] **[later, not asked] A cable with an address and no way out still carries.** The
+  rule reads a link and an address; WiFi is not tried while both are there.
+- [ ] **[later, meshmaster.dk] `wifiReconnects` counts a cable that came up and a change
+  of link** on an M7. The page there says WiFi.
+
+**84, the release carries three.** Two things beyond the task, both right: the notes'
+table moved out of the workflow's shell into `tools/release.ps1 -Action boards`, where it
+has tests, and a file for a board nobody named now stops the release. meshmaster.dk takes
+a manifest of three images as it is (read at e565b1d).
+
+- [ ] **[Thomas, before 0.7.11] A dry run first.** No release of three boards has run on
+  GitHub: Actions, *release*, *Run workflow* with *Dry run* ticked. Its notes should read
+  as `out/84-release-notes-rehearsal.md` does, but for the version and the hashes.
+- [ ] **[later] `kMaxManifestBytes` is 4 096** and a manifest of three boards is about
+  2 700 bytes: room for a fourth board and not a fifth.
+- [ ] **[next] `docs/observer.md` and `docs/console.md` say *both boards*** about the
+  broker slots. Three have the same answer.
+- The sheet is `docs/field.md` §11: ten steps, 40 boxes, none ticked by anybody.
+
+**85, a firmware and a client.** No deviation. The status message's `firmware_version`
+is `v1.18.0-81dbae5`; its `client_version` and the token's `client` are
+`meshmaster-agent/<version>`. In the fixtures 2 of 9, 2 of 23 and 1 of 7 fields moved and
+nothing else; the heartbeat's are unedited.
+
+- The tag loses its `companion-`, where upstream's shell takes what follows the last
+  dash: the same for every tag upstream has made, different for an `-rc1`.
+- At the 1.19 sync the text follows the pin by itself; `docs/upstream.md` has a row that
+  says to read upstream's `build.sh` again.
+- MeshMapper's broker and the two columns are the two *after an update* items above.
