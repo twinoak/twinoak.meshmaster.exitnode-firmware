@@ -151,7 +151,7 @@ class IMesh {
   // its link.
   virtual void loop() = 0;
 
-  // What this mesh cannot do (task p1.6-23). Asked for each of the thirteen core job types
+  // What this mesh cannot do (task p1.6-23). Asked for each of the fourteen core job types
   // (JobEnvelopes.h's kJobTypes) when the heartbeat is built, and once more before a job of one
   // of them is run: a type answered false is **not advertised**, so the server routes none of it
   // here (EXIT-NODES §9 - routing requires the type advertised), and a job of it that arrives all
@@ -159,7 +159,7 @@ class IMesh {
   // The extension's types (IJobExtension.h) are not asked: those are the consumer's own.
   //
   // The default is *everything*, which is what every mesh was until now and what the in-process
-  // mesh is: MeshCore on this board can send every packet the thirteen need. A link client
+  // mesh is: MeshCore on this board can send every packet the fourteen need. A link client
   // answers from what its link carries - the Walter's UART link cannot carry a trace, so it
   // answers false for "trace" and the unit never advertises it. Cheap, const, never blocks, and
   // `jobType` is one of the static strings of kJobTypes, so a `strcmp` is the whole of it.
@@ -182,6 +182,30 @@ class IMesh {
   // it, and so does a mesh whose scope is `*` or nullptr - there is nothing to drop. The rule
   // that decides which send gets which is agent/FloodScope.h's and lives in the job runner.
   virtual void setFloodMode(FloodMode mode) { (void)mode; }
+
+  // **One flood in a scope a job named** (task p1.29-86; meshmaster.dk's task p4.58-282). The
+  // region every flood of this mesh goes out in is `floodScope()` above and is its owner's; a
+  // `route.flood` may name another for **the next flood and that one only**, because a route
+  // survey chooses the smallest scope that covers the exit nodes it is comparing and that choice
+  // is the survey's rather than this board's. `flood.scope`, the stored setting and what
+  // `get flood.scope` and the heartbeat say are untouched by it.
+  //
+  // `region` is a **public** region's name as `flood.scope` may carry one - never `*`, never a
+  // private `$name`, at most `kFloodScopeNameCap` characters of the firmware's own name
+  // alphabet. **`nullptr` drops a name already given**, which is what the end of such a job does
+  // whether its flood went out or not; a mesh that takes names answers `true` to that.
+  //
+  // `false` is *this mesh cannot send in a scope it is given* - **the default**, which is what a
+  // firmware built on this library has until it implements this, and the answer for a name the
+  // mesh will not take. The job is then reported `unsupported` with **nothing on the air**: a
+  // measurement made in the wrong scope is worse than no measurement, so nothing is sent at all.
+  //
+  // A mesh that takes one forgets it **when the send is over, sent or not**: the name is for one
+  // flood, and a flood that never happened must not scope the next job's.
+  virtual bool scopeTheNextFloodAs(const char* region) {
+    (void)region;
+    return false;
+  }
 
   // ------------------------------------------------------------------ the path-hash width
 

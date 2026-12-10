@@ -99,7 +99,7 @@ runners — *Where CI runs*, below, says where every workflow runs, why it is no
 at home, and what it would take to move it there.
 
 Those tests are not units alone. Since pile 1.5 they run **the whole agent** —
-the loop, the runner, every one of the thirteen job types, the login sequence,
+the loop, the runner, every one of the fourteen job types, the login sequence,
 the ACL restore, the airtime gate, the offline buffer, the backoff — against a
 scripted repeater, a scripted server and a clock that only moves when a test
 says so, with nothing sleeping and no board in the room:
@@ -176,7 +176,7 @@ kB for the seams, the two new uplink calls and the one-wake mode.
 `tasks/phase-1.5/reports/` has it task by task and symbol by symbol.
 
 What is new is where the agent *lives* and how much of it can be tested without
-a board — the host suite now runs the loop, the runner and all thirteen job
+a board — the host suite now runs the loop, the runner and all fourteen job
 types end to end against a scripted repeater, a scripted server and a clock
 that only moves when a test says so ([`docs/host.md`](docs/host.md)) — and that
 the loop has a second way to be driven, `wake(intent, budget)`, for a device
@@ -600,10 +600,12 @@ else:
   from the board and not from the registration form. A radio that differs from
   the `network.radio` setting raises the page's warning, which is the point of
   reporting it.
-- **Job types** all thirteen of API §3 — the four reads, `discover`, `acl.set`
-  and `config.read`, and the six that change a repeater: `config.apply`, `cli`,
-  `advert.request`, `clock.sync`, `password.set`, `reboot` — and **queue
-  depth** 0. Routing requires the type advertised, so the server sends these
+- **Job types** all fourteen of API §3 — the four reads, `discover`, `acl.set`
+  and `config.read`, the six that change a repeater: `config.apply`, `cli`,
+  `advert.request`, `clock.sync`, `password.set`, `reboot`, and `route.flood`,
+  which is one flooded login and nothing else on the air so that a route survey
+  can read which way a flood reaches a repeater — and **queue depth** 0.
+  Routing requires the type advertised, so the server sends these
   and nothing else; a job of any other type is answered `unsupported` at no
   transaction. Every admin job carries the repeater's admin password in the
   claim, and a `password.set` the new one beside it; each lives in one fixed

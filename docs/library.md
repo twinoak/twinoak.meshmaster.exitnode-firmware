@@ -15,7 +15,7 @@ the file is named — but it is named as an example, not as a thing to copy.
 
 ## 1. What it is, and what it is not
 
-**It is the agent.** Thirteen job types and their rules; the login sequence and
+**It is the agent.** Fourteen job types and their rules; the login sequence and
 its four classes; the ACL restore that ends an admin session, and the check that
 tells whether the one line of it that cannot be asked twice ran (§3.7); the config read and
 the config apply engines; the session cache; the airtime budget; the agent API's
@@ -271,11 +271,12 @@ flooded) and `Direct` (it went along the path). The library treats `Flood` and
 | `counters()` | A `MeshCounters` reference. The library reads **one** field of it: `advertsDropped`, the adverts whose data did not decode, for the `errors` report. `rx`, `tx`, `adverts` and `rxByType[16]` are for *your* console; leave them zero if you have no such counts. `tx` is worth keeping honest all the same — one per transaction and nothing else is the rail that catches a firmware sending twice |
 | `overheard()` | The heartbeat's `overheard` error counter: frames of the mesh's own chat you counted and never read. On this board it is `rxByType[GRP_TXT] + rxByType[GRP_DATA] + rxByType[TXT_MSG]`. If your mesh cannot tell you a by-type count, report what it can and say so in your own docs — a number that is too low is a lie to the server's page, and 0 says *this transport cannot see chat*, which for a link client may be the truth |
 | `loop()` | The pump. The library calls it whenever it idles — waiting for the airtime budget, waiting for a reply — so that what the radio hears is taken in while a job waits. In-process that is MeshCore's own loop; for a link client it is "read the link, dispatch its events". It must return promptly and must not block |
-| `supports(jobType)` | **What your mesh cannot do** (since `v0.3.0`). Asked for each of the thirteen core types when the heartbeat is built, and once more before a job of one of them is run - and since `0.3.1` by `JobRunner::meshDeclines()`, which is that second question as a method, so that a caller which **prices** a claimed job before running it (`wake()`) asks it before it prices one: a type you decline costs no transaction, and pricing it first made a bound job of it `failed`, *wake budget*. Answer `false` and the type is **not advertised** — routing requires the type advertised, so the server sends none of it here — and a job of it that arrives all the same is reported `unsupported` at no transaction, with nothing sent and `beginJob` never called. The extension's types are not asked; they are yours. **It has a default, `true`**: a mesh that does not override it carries everything, which is what every mesh was before and what this board's is. A link client answers from what its link carries — the Walter's UART link has no request for a trace, so it returns `false` for `"trace"`. `jobType` is one of `kJobTypes`' static strings; a `strcmp` is the whole of it, and it must be cheap and never block |
+| `supports(jobType)` | **What your mesh cannot do** (since `v0.3.0`). Asked for each of the fourteen core types when the heartbeat is built, and once more before a job of one of them is run - and since `0.3.1` by `JobRunner::meshDeclines()`, which is that second question as a method, so that a caller which **prices** a claimed job before running it (`wake()`) asks it before it prices one: a type you decline costs no transaction, and pricing it first made a bound job of it `failed`, *wake budget*. Answer `false` and the type is **not advertised** — routing requires the type advertised, so the server sends none of it here — and a job of it that arrives all the same is reported `unsupported` at no transaction, with nothing sent and `beginJob` never called. The extension's types are not asked; they are yours. **It has a default, `true`**: a mesh that does not override it carries everything, which is what every mesh was before and what this board's is. A link client answers from what its link carries — the Walter's UART link has no request for a trace, so it returns `false` for `"trace"`. `jobType` is one of `kJobTypes`' static strings; a `strcmp` is the whole of it, and it must be cheap and never block |
 | `floodScope()` | **The region every flood of this mesh goes out in** (since `0.5.0`, meshmaster.dk's D-47): a region's name, `*` for *no transport code at all*, or **`nullptr` for a mesh that says nothing about scope** - whatever its radio holds decides, which is what every exit node built before the setting existed is. The library never computes a key or a transport code and never will: it reads this to write the heartbeat's `flood` object, and `nullptr` leaves the object out altogether. **It has a default, `nullptr`**, so a mesh that does not override it is the mesh it was. The string outlives the call; nothing copies it |
 | `floodPathHashSize()` | **The path-hash width every flood of your mesh originates**, in bytes (unreleased, task p1.10-39; `CHANGELOG.md` gives it its version at the next release). The library chooses a width in **one** place — a trace to a *direct neighbour*, where the claim carried a path of zero hops, so there is no learned hop to take a width from and the only hash is one the library computes itself from the repeater's key — and this is the number it uses, for the repeater's hash on the way out and for your own on the way back. Every other path keeps the width the claim carried; the library never widens one, because the extra byte of a narrow hop belongs to no node. **It has a default, `2`**, which is the rail below and meshmaster.dk's D-33, so a mesh that does not override it never traces at one byte; override it only to say *wider*. 1, 2, 4 and 8 are what a trace packet can state, and any other answer makes such a trace `unsupported` rather than a frame nothing on the path can follow |
 | `answersLocally()` | **This job is answered without the air** (unreleased, task p1.10-40; `CHANGELOG.md` gives it its version at the next release). True from a `beginJob` for a repeater your mesh reaches by something other than the mesh, until the `endJob` that closes that job — and false between jobs. The one such mesh is the repeater-v2 unit's Walter, whose own radio is wired to it over a UART, so a job *for that radio* is served over the link and nothing leaves an antenna (its *local door*). Such a job **neither waits for the airtime budget nor spends it**, and its exchanges count **no transaction**: the budget exists to share one radio channel (EXIT-NODES §8) and a job that never touches the channel has nothing to share. Two things do not change. The **lease** still ends such a job, because a lease is the server's claim on the repeater and says nothing about the air. And `transactions` in the result stays what EXIT-NODES §7 defines — *one request/response exchange with one repeater over the mesh* — so a local job reports **0**, which is the reading that keeps meshmaster.dk's planned load ([§8](https://github.com/twinoak/meshmaster.dk/blob/master/spec/EXIT-NODES.md#8-airtime-budget), *what the schedules will cost on the air*) a figure about the air and comparable with the budget it is weighed against; the server prices a local repeater's schedule as air all the same, because it cannot know, and that over-estimate is the right way round. Since task p1.10-43 a wake **prices** such a job as local too, before it runs it: see `answersLocallyFor` below, which is the question it asks to find out. **It has a default, `false`**, so a mesh that does not override it is on the air for every job, as every mesh was before and as this board's is — the Heltec's radio is its own. Cheap, const, never blocks. Such a job also **logs in with no material at all**, at every class — see [§3.5](#35-what-a-login-carries-and-why-a-local-one-carries-nothing) (unreleased, task p1.10-41) |
 | `answersLocallyFor(publicKeyHex)` | **Would a job for this repeater be answered without the air?** (unreleased, task p1.10-43; `CHANGELOG.md` gives it its version at the next release) — the same door as `answersLocally()` above, asked for a key **before** any job has begun, because the caller that needs to know is the one that **prices** a claimed job before running it (`wake()`, §6). The two must agree: this is true for a key exactly when a job begun for that key would make `answersLocally()` true — on the first consumer both are the one comparison `beginJob` makes, the claim's key against the unit's own radio's. The key is 64 lowercase hex characters, as a claim carries it and as `beginJob` takes it; a key you cannot parse is `false` and not an error. What the library does with a `true`: the job is priced at **its reply waits**, with no airtime gaps and **no transactions** — neither is spent on a job that never touches the channel. Priced as air instead, a 34-line `config.read` of a unit's own repeater looked like 34 × (20 s + 8 s) = 952 s to a wake that would really have finished it in seconds, and a wake slice shorter than that refused it `failed`, *wake budget*, at no transaction and in no time at all — the very job `answersLocally()` had just made fast. **It has a default, `false`**, so a mesh that does not override it is priced as air for every job, as this board's is. Cheap, const, never blocks |
+| `scopeTheNextFloodAs(region)` | **One flood in a region a job named** (unreleased, task p1.29-86; `CHANGELOG.md` gives it its version at the next release). The scope every flood of your mesh goes out in is `floodScope()` above and is its owner's; a `route.flood` job may name another for **the next flood and that one only**, because a route survey picks the smallest region that covers the exit nodes it is comparing and that choice is the survey's. Take the name, compute that region's transport key, hash the next flood under it instead of your own — and **forget the name when that send is over, sent or not**: it is for one flood, and a flood that never happened must not scope the next job's. `nullptr` drops a name already given, which the runner does at the end of such a job; answer `true` to that. Answer `false` for a name you will not take — `*` is *no transport code at all* and is not a region, a private `$name`'s key is not derivable, and an empty string names nothing — and the job is reported `unsupported` with **nothing on the air**, which is right: a measurement made in the wrong scope is worse than no measurement. **It has a default, `false`**, so a mesh that does not override it cannot be asked for one and every `route.flood` that names a scope is `unsupported` on it; one that names none floods in your own scope and needs nothing of this. Nothing of `flood.scope`, its stored value or what the heartbeat says may move: that setting is the owner's |
 | `setFloodMode(mode)` | **Scoped or unscoped for the next flood** (since `0.5.0`), told per send and never per job. `agent/FloodScope.h`'s rule, held by the job runner, decides which send gets which: the **second** flood of a transaction goes `Unscoped` while `JobRunner::setFloodRetry` is `Retry`, so a repeater with no region map yet is still found. A direct send ignores it, and so does a mesh whose scope is `*` or `nullptr` - there is nothing to drop. **It has a default that does nothing**, so again a mesh that ignores it floods as it did. What the code *is* - SHA-256 over `#name` for the scope's key, HMAC-SHA256 over the payload for the code - is yours; this board's is `src/mesh/TransportScope.h` |
 
 **A job's exchanges.** A job is bracketed by `beginJob` / `endJob`, and between
@@ -1558,10 +1559,10 @@ report by name while the exit node stays on the air.
 
 ## 7. `IJobExtension` — your own job types
 
-`agent/IJobExtension.h`. A claimed job whose `type` is none of the thirteen is
+`agent/IJobExtension.h`. A claimed job whose `type` is none of the fourteen is
 offered to the extension you set (`jobs.setExtension(&ext)`) **before** it is
 answered `unsupported`, and the heartbeat advertises your types after the
-thirteen — which matters, because the server routes a type only to an agent that
+fourteen — which matters, because the server routes a type only to an agent that
 advertised it. At most `kMaxExtensionTypes` (8).
 
 ```cpp
@@ -1592,7 +1593,7 @@ wrote, false when it does not fit — and `outcome(o)`, one of `ok`, `failed`,
 and the runner reports `unsupported` as if you were not there.
 
 You get no session: a login is your own business, through `IMesh`. Note also
-that `canRun()`'s class rules are the thirteen's and are **skipped** for a job
+that `canRun()`'s class rules are the fourteen's and are **skipped** for a job
 offered to the extension — the type is yours, so the rules about which class may
 run it are yours too.
 
@@ -1612,9 +1613,9 @@ test that fails for an unrelated-looking reason. Neither is a decision anybody
 defends; each is what the one consumer this library has had did not need yet,
 and the line that would change it is short:
 
-- **You cannot change what one of the thirteen does.** Those handlers are the
+- **You cannot change what one of the fourteen does.** Those handlers are the
   library's: their requests, their order, their retries, their result shapes and
-  their rails. `IJobExtension` adds a fourteenth type; it does not replace a
+  their rails. `IJobExtension` adds a fifteenth type; it does not replace a
   first. A different job type, through the extension, is the way.
 - **You cannot report a drop that happened before the ring.** The heartbeat's
   `observationsDropped` is `ObservationRing::dropped()` — what *the ring* dropped
@@ -1626,10 +1627,10 @@ and the line that would change it is short:
 Three limits that stood here at `v0.2.0` are gone at `v0.3.0`, and this is where
 a reader of the older page finds out: you **can** say what your transport is
 (`HeartbeatIdentity::transport`, §6 step 2), you **can** advertise fewer than the
-thirteen and have the runner answer `unsupported` for a type your mesh cannot
+fourteen and have the runner answer `unsupported` for a type your mesh cannot
 carry (`IMesh::supports`, §3.2 — asked at the heartbeat and before the job, so
 nothing is sent for it), and `MeshReply` no longer asks you for `viaPath` and
-`snr` (§3.1). The fourth of the older list — all thirteen always advertised — was
+`snr` (§3.1). The fourth of the older list — all of them always advertised — was
 the same limit as the second, seen from the heartbeat.
 
 ## 8. The rails you inherit, and must keep
@@ -1967,10 +1968,10 @@ the far side of it rather than behind `IMesh`. The scenarios still apply; the
 object under test changes.
 
 The suite to read first if you write your own JSON is `test/test_json_escaping`
-(12 cases: `JsonEscaping.json` byte for byte, then one case per clause of the
-escaping rule — §9). After that `test/test_runner` (46 cases: all thirteen job
+(14 cases: `JsonEscaping.json` byte for byte, then one case per clause of the
+escaping rule — §9). After that `test/test_runner` (150 cases: all fourteen job
 types, one send per command, the credential wiped, the lease, the offline buffer,
-a type the mesh cannot carry) and `test/test_loop` (47: the loop, the heartbeat's
+a type the mesh cannot carry) and `test/test_loop` (106: the loop, the heartbeat's
 bytes and its `transport`, the advertised list less what the mesh declines, the
 backoff, the reboot guard, every wake case, and what a sleep keeps — a sleep
 there is the loop and the runner destroyed and built again from the state and

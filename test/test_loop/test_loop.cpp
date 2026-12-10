@@ -481,7 +481,7 @@ TEST_F(LoopTest, TheHeartbeatsBodyIsTheContractsShapeAndThisBoardsIdentity) {
   mm::formatUtc(platform.clock().now(), at, sizeof at);
   EXPECT_NE(hb.find(std::string("\"at\":\"") + at + "\""), std::string::npos) << hb;
 
-  // The thirteen, in JobTypes.All's order, and nothing else: routing requires the type advertised.
+  // The fourteen, in JobTypes.All's order, and nothing else: routing requires the type advertised.
   std::string types = "[";
   for (int i = 0; i < mm::kJobTypeCount; i++) {
     types += std::string(i > 0 ? "," : "") + "\"" + mm::kJobTypes[i] + "\"";
@@ -497,7 +497,7 @@ TEST_F(LoopTest, TheHeartbeatsBodyIsTheContractsShapeAndThisBoardsIdentity) {
   }
 }
 
-TEST_F(LoopTest, AnExtensionsTypesFollowTheThirteenInTheHeartbeat) {
+TEST_F(LoopTest, AnExtensionsTypesFollowTheFourteenInTheHeartbeat) {
   FakeExtension extension;
   jobs.setExtension(&extension);
 
@@ -507,8 +507,8 @@ TEST_F(LoopTest, AnExtensionsTypesFollowTheThirteenInTheHeartbeat) {
   ASSERT_EQ(server.heartbeats().size(), 1u);
   const std::string types = memberOf(server.heartbeats()[0], "jobTypes");
 
-  EXPECT_NE(types.find("\"reboot\",\"walter.sleep\",\"walter.firmware\"]"), std::string::npos)
-      << "the thirteen first, then the extension's: " << types;
+  EXPECT_NE(types.find("\"reboot\",\"route.flood\",\"walter.sleep\",\"walter.firmware\"]"), std::string::npos)
+      << "the fourteen first, then the extension's: " << types;
 }
 
 // The interface says what it is (task p1.6-23). The test above holds the default - the fixture
@@ -529,8 +529,8 @@ TEST_F(LoopTest, AConsumerSaysWhatItsTransportIsAndTheHeartbeatCarriesIt) {
   EXPECT_EQ(hb.find("onboard"), std::string::npos) << hb;
 }
 
-// A mesh that cannot carry one of the thirteen (IMesh::supports). The heartbeat does not
-// advertise it - twelve types, the other twelve in the order of the thirteen, and the extension's
+// A mesh that cannot carry one of the fourteen (IMesh::supports). The heartbeat does not
+// advertise it - thirteen types, in the order of the fourteen, and the extension's
 // after them as before - so routing sends none here; and a job of it that arrives all the same
 // is answered `unsupported` at no transaction with **nothing sent**: no login, no packet, the
 // job never begun on the mesh. This is the Walter's local door (its p4-02): a trace its UART link
@@ -556,7 +556,7 @@ TEST_F(LoopTest, AMeshThatCannotTraceIsNotAdvertisedTraceAndATraceSentAnywayIsUn
   }
   expected += ",\"walter.sleep\",\"walter.firmware\"]";
   EXPECT_EQ(count, mm::kJobTypeCount - 1);
-  EXPECT_EQ(types, expected) << "the twelve the mesh carries, then the extension's";
+  EXPECT_EQ(types, expected) << "the thirteen the mesh carries, then the extension's";
   EXPECT_EQ(types.find("trace"), std::string::npos) << types;
 
   ASSERT_TRUE(untilACall());  // the claim, the job, and its result

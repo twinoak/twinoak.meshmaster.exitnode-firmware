@@ -1,10 +1,11 @@
 # The fixtures that wait
 
-**None waits today**, and that is the directory's best state rather than its
-empty one: every envelope this side needs is in the copied tree
-([`tests/fixtures/contracts/`](../contracts/README.md)), which is the contract.
-Ten have waited here and all ten came across the same bytes as the lines that
-had waited — the neighbours result of task p1.15-56 and the update's five of
+**One waits today**: `RouteFloodPayload.json`, the payload of the `route.flood`
+job type of task p1.29-86, written from the contract text meshmaster.dk's task
+p4.58-282 carries word for word. Everything else this side needs is in the
+copied tree ([`tests/fixtures/contracts/`](../contracts/README.md)), which is
+the contract. Ten have waited here and all ten came across the same bytes as the
+lines that had waited — the neighbours result of task p1.15-56 and the update's five of
 task p1.15-61 in the sync of 19 November, and pile 1.20's four in task
 p1.25-77's sync of 4 December: the claim of a wake that has already made one,
 the answer to a result that says more work is waiting, and the two claims that
@@ -32,7 +33,7 @@ first item of the pile's `FOLLOWUPS.md`.
 
 | File | Written for | From meshmaster.dk's |
 |---|---|---|
-| — | nothing waits | — |
+| `RouteFloodPayload.json` | task p1.29-86, the `route.flood` job type | task p4.58-282 |
 
 The four that left most recently, for the record: `ClaimRequestLeft.json` and
 `JobResultReplyWaiting.json` (task p1.20-69) and `ClaimRequestHolding.json` and
