@@ -397,6 +397,21 @@ void AgentMesh::setFloodScope(const char* value) {
   }
 }
 
+bool AgentMesh::scopeTheNextFloodAs(const char* region) {
+  // Whatever the answer, nothing is named after this call but what it names itself: a second ask
+  // replaces the first and a refusal leaves none.
+  haveNamedFloodScope_ = false;
+  if (region == nullptr) return true;  // the name is dropped; there was nothing to send in it
+  // The same rule `set flood.scope` is held to (mesh/TransportScope.h), less the one word that is
+  // not a region: `*` is *no transport code at all*, and a job that asked for a region did not
+  // ask for that. A private `$name` is refused there, because its key is in the node's own
+  // keystore and cannot be derived.
+  if (!isFloodScopeValue(region) || floodScopeIsUnscoped(region)) return false;
+  floodScopeKey(floodScopeBareName(region), namedFloodScopeKey_);
+  haveNamedFloodScope_ = true;
+  return true;
+}
+
 void AgentMesh::describeFloodScope(char* out, size_t cap) const {
   if (floodScopeUnscoped_) {
     std::snprintf(out, cap, "* : every flood goes out with no transport code at all");
@@ -412,14 +427,21 @@ void AgentMesh::describeFloodScope(char* out, size_t cap) const {
 }
 
 SendResult AgentMesh::floodOut(mesh::Packet* pkt) {
-  if (floodScopeUnscoped_ || floodMode_ == FloodMode::Unscoped) {
+  // **The region one job named, taken here and forgotten here** (scopeTheNextFloodAs, task
+  // p1.29-86): the name is for this flood, so it goes before the packet does and whatever the
+  // send comes to. A named scope is scoped however `floodMode_` and this board's own
+  // `flood.scope` stand - those two are about this board's floods, and this one is a survey's.
+  const bool named = haveNamedFloodScope_;
+  haveNamedFloodScope_ = false;
+  if (!named && (floodScopeUnscoped_ || floodMode_ == FloodMode::Unscoped)) {
     sendFlood(pkt, 0, kFloodPathHashSize);
     return SendResult::Flood;
   }
   // The companion's `sendFloodScoped`: code 0 is the scope's code over this packet, code 1 is
   // left 0 (upstream's own REVISIT - the sender's return region is not expressed yet).
+  const uint8_t* key = named ? namedFloodScopeKey_ : floodScopeKey_;
   uint16_t codes[2];
-  codes[0] = transportCodeFor(floodScopeKey_, pkt->getPayloadType(), pkt->payload, pkt->payload_len);
+  codes[0] = transportCodeFor(key, pkt->getPayloadType(), pkt->payload, pkt->payload_len);
   codes[1] = 0;
   sendFlood(pkt, codes, 0, kFloodPathHashSize);
   return SendResult::Flood;

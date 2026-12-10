@@ -8,9 +8,9 @@
 // From F-01 on, the tests that round-trip the agent's envelopes read the same files.
 //
 // The second half of this file is tests/fixtures/contracts-ahead/, the envelopes a task writes
-// here from its own line while meshmaster.dk has not landed them. **None waits today**: the sync
-// of task p1.25-77 brought the last four across (tasks p1.20-69 and p1.20-70), the same bytes as
-// the lines that had waited, and every test reads them from the copied tree.
+// here from its own line while meshmaster.dk has not landed them. **One waits**:
+// `RouteFloodPayload.json`, the payload of the job type task p1.29-86 built, from the contract
+// text that repository's task p4.58-282 carries word for word.
 
 #include <gtest/gtest.h>
 
@@ -244,20 +244,27 @@ TEST(ContractFixtures, TheNestedOnesAreHeldVerbatimByTheirEnvelope) {
 // two can be compared byte for byte and a wire the two ends do not agree on is found before any
 // release.
 //
-// **None waits today.** The ten that waited came across in two syncs - the neighbours result and
+// **One waits today**, and the ten before it came across in two syncs - the neighbours result and
 // the update's five on 19 November (tasks p1.15-56 and p1.15-61), and the four claims and answers
 // of tasks p1.20-69 and p1.20-70 in task p1.25-77's sync, each the same bytes as the line that had
-// waited - and every test reads them from the copied tree. The directory and these three cases
-// stay, because the two repositories' piles will run side by side again: a task that writes a
-// waiting fixture adds `{"Name.json", kName}` to `kWaiting`, with the line it carries above it,
-// and `NoneOfThemIsUnaccountedFor` fails until it does.
+// waited. A task that writes a waiting fixture adds `{"Name.json", kName}` to `kWaiting`, with
+// the line it carries above it, and `NoneOfThemIsUnaccountedFor` fails until it does.
 
 struct Waiting {
   const char* name;
   const char* line;
 };
 
-const std::vector<Waiting> kWaiting = {};
+// `RouteFloodPayload` (task p1.29-86; meshmaster.dk's task p4.58-282): the payload of
+// `route.flood`, whose one member is optional - a region's name for this one flood, as an exit
+// node's own `flood.scope` may be one, and never `*`. A payload that names none is `{}`, which is
+// the bytes `DiscoverPayload.json` already carries in the copied tree and is not a file of its
+// own; the scope is what this sample is for.
+const char kRouteFloodPayload[] = "{\"scope\":\"dk-jylland\"}\n";
+
+const std::vector<Waiting> kWaiting = {
+    {"RouteFloodPayload.json", kRouteFloodPayload},
+};
 
 TEST(WaitingFixtures, TheyAreTheirTasksLineByteForByte) {
   ASSERT_TRUE(fs::is_directory(ahead_dir())) << ahead_dir();

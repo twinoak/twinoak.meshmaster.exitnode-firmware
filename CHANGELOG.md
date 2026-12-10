@@ -33,7 +33,35 @@ disagree.
 
 ## v0.7.11
 
-Nothing yet.
+Pile 1.29 (`tasks/phase-1.29/`), in progress. **One method was added to `IMesh`,
+with a body**, and there is a **fourteenth job type**. MeshCore is still
+**`companion-v1.18.0`, `81dbae59`**, `kMeshReplyDataCap` and `kMeshPathCap` are
+184 and 64, and the contract fixtures' manifest commit is unmoved. The four
+questions:
+
+- **Did a method move?** **No.** `IMesh` gained
+  `scopeTheNextFloodAs(region)` — *one flood in a region a job named* — with a
+  body that answers `false`, so a tree that overrides nothing compiles and
+  behaves exactly as it did (p1.29-86).
+- **Did `kMeshReplyDataCap` or `kMeshPathCap` move?** **No.** One **new
+  constant** in `agent/FloodScope.h`: `mm::kFloodScopeNameCap`, 30, the longest
+  region name a scope can be — the only way a tree can notice it is a name of
+  its own called that in namespace `mm`.
+- **Did the fixtures' manifest commit move?** **No** — and the wire **did**
+  gain an envelope all the same, which is this entry's one thing to read twice.
+  `mm::kJobTypeCount` is **14**: `route.flood` is appended to `mm::kJobTypes`,
+  so **your heartbeat advertises it from this pin on** and meshmaster.dk may
+  ask your exit node for one. Its payload
+  (`tests/fixtures/contracts-ahead/RouteFloodPayload.json`) is one optional
+  member, `scope`, and its result is a `discover`'s. The runner handles the
+  whole job; what it needs of **your** mesh is the seam above, and only for a
+  job whose payload names a scope — such a job is reported `unsupported` with
+  nothing on the air while you do not implement it, and one that names none
+  floods in your own `floodScope()` and needs nothing new. If you would rather
+  not be asked at all, answer `false` from `IMesh::supports("route.flood")` and
+  the type is not advertised.
+- **The library's version and the MeshCore pin?** `agent-core` 0.7.11 in the
+  three manifests, against MeshCore `companion-v1.18.0` (`81dbae59`).
 
 ## v0.7.10
 

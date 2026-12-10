@@ -1,7 +1,7 @@
 # The agent on a host
 
 Since pile 1.5 the whole agent runs on a workstation: the loop, the runner,
-every one of the thirteen job types, the login sequence, the ACL restore, the
+every one of the fourteen job types, the login sequence, the ACL restore, the
 airtime gate, the offline buffer and the backoff, against a scripted repeater, a
 scripted server and a clock that only moves when a test says so. No radio, no
 board, no network — and the whole suite in under a second of wall clock.

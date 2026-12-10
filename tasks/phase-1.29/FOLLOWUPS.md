@@ -2,6 +2,16 @@
 
 Items for a later task of this phase are tagged with it. Only the reviewer ticks an item.
 
+- [ ] **[next] The waiting fixture comes across.** `RouteFloodPayload.json` was written into
+  `tests/fixtures/contracts-ahead/` from task 86's own contract line, because meshmaster.dk's
+  task p4.58-282 had not landed. When it has: `tools/sync-fixtures.ps1 -Commit master`, compare
+  the copied file with the waiting one **byte for byte**, point `test_claim` at the copied tree
+  and delete the waiting file and its `kWaiting` line.
+- [ ] **[next] The heartbeat's fixtures gain the fourteenth type.** The copied heartbeat
+  fixtures carry thirteen job types, because `JobTypes.All` has not moved on the server yet, so
+  `test_envelopes` compares against the fixture's bytes **with `"route.flood"` appended to
+  `jobTypes` and nothing else touched** (`heartbeatFixture`). The same sync brings the real
+  files: then that helper goes and the comparison is the file again.
 - [ ] **[the server] The survey itself** is meshmaster.dk's pile 4.58. A board on this
   release lists `route.flood`; the server asks no other board for one.
 - [ ] **[later] The way back straight after a flooded login.** A flooded login makes a

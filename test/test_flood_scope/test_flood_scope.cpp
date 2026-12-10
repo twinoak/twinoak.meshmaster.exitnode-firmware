@@ -30,6 +30,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -112,6 +113,18 @@ void hmacSha256(const uint8_t* key, size_t keyLen, const uint8_t* data, size_t d
   sha.update(outer, sizeof outer);
   sha.update(innerHash, sizeof innerHash);
   sha.finalize(out, 32);
+}
+
+
+// The transport code a flood in `region` carries over the example payload `get flood.scope`
+// prints one for (mesh/TransportScope.h): the region's key is the SHA-256 of `#name`, and the
+// code is the HMAC over that payload. Two regions give two different numbers, which is the whole
+// point of naming one - so a test that wants to know *which* scope a flood went out in compares
+// codes and not strings (task p1.29-86).
+uint16_t codeOf(const std::string& region) {
+  uint8_t key[mm::kTransportKeyBytes];
+  mm::floodScopeKey(mm::floodScopeBareName(region.c_str()), key);
+  return mm::exampleTransportCode(key);
 }
 
 }  // namespace
@@ -388,6 +401,22 @@ class FloodTest : public ::testing::Test {
     return server.results().empty() ? std::string() : server.results().back().body;
   }
 
+
+  // The two members of the result envelope these tests read, without a parser (task p1.29-86).
+  std::string outcomeOf(const std::string& body) const {
+    const std::string needle = "\"outcome\":\"";
+    const size_t at = body.find(needle);
+    if (at == std::string::npos) return "";
+    const size_t end = body.find('"', at + needle.size());
+    if (end == std::string::npos) return "";
+    return body.substr(at + needle.size(), end - at - needle.size());
+  }
+  int transactionsOf(const std::string& body) const {
+    const std::string needle = "\"transactions\":";
+    const size_t at = body.find(needle);
+    return at == std::string::npos ? -1 : std::atoi(body.c_str() + at + needle.size());
+  }
+
   std::string floodLine() const {
     char out[240];
     runner.describeFlood(out, sizeof out);
@@ -513,6 +542,134 @@ TEST_F(FloodTest, ADirectSendCarriesNoScopeAndCountsNothing) {
   EXPECT_EQ(body.find("flood,"), std::string::npos) << "no line of a direct job's log names a flood's shape";
 }
 
+
+// ---- one flood in a scope a job named (task p1.29-86) -----------------------------------------
+//
+// A route survey chooses the scope of its own floods - *"Say the Nr. Snede repeater, I would
+// choose dk-jylland as that is the smallest scope that covers all exitnodes well"* (Thomas,
+// 9 December) - and names it in the payload of a `route.flood`. It is for **that one send**: the
+// board's own `flood.scope` is its owner's and is untouched, and the flood after it goes out in
+// it again.
+
+TEST_F(FloodTest, ARouteFloodCarriesTheCodeOfTheScopeItsPayloadNamedAndTheNextFloodCarriesTheBoardsOwn) {
+  ASSERT_NE(codeOf("dk-jylland"), codeOf("dk")) << "two regions, two codes: there is something to tell apart";
+  mesh.setGuestPassword("gu3st-pass");
+  mesh.setReturnPath({0x86, 0x23}, 2);
+
+  const std::string body = run(fake::Job(12420, "route.flood")
+                                   .atClass("guest")
+                                   .leasedUntil(kLease)
+                                   .withGuestPassword("gu3st-pass")
+                                   .withPayload("{\"scope\":\"dk-jylland\"}")
+                                   .withNoPath());
+  ASSERT_EQ(outcomeOf(body), "ok") << body;
+  ASSERT_EQ(mesh.sendCount(), 1) << body;
+  EXPECT_FALSE(mesh.sends()[0].direct);
+  EXPECT_TRUE(mesh.sends()[0].scoped) << "a scope a job named is scoped, whatever `flood.unscoped` says";
+  EXPECT_EQ(codeOf(mesh.sends()[0].scope), codeOf("dk-jylland")) << "it went out in " << mesh.sends()[0].scope;
+  EXPECT_NE(body.find("flood, scope dk-jylland"), std::string::npos) << "and the log says which: " << body;
+
+  // The next job's flood is this board's own again: the name was for one send.
+  mesh.forgetSends();
+  mesh.grant(fake::selfKey(), mm::kPermReadOnly);
+  const std::string next = run(fake::Job(12421, "status").atClass("acl").leasedUntil(kLease).withNoPath());
+  ASSERT_GT(mesh.sendCount(), 0) << next;
+  EXPECT_TRUE(mesh.sends()[0].scoped);
+  EXPECT_EQ(codeOf(mesh.sends()[0].scope), codeOf("dk")) << "it went out in " << mesh.sends()[0].scope;
+  EXPECT_NE(next.find("flood, scope dk"), std::string::npos) << next;
+}
+
+TEST_F(FloodTest, ARouteFloodWithNoScopeInItsPayloadGoesOutInTheBoardsOwn) {
+  mesh.setGuestPassword("gu3st-pass");
+  mesh.setReturnPath({0x86, 0x23}, 2);
+  const std::string body = run(fake::Job(12422, "route.flood")
+                                   .atClass("guest")
+                                   .leasedUntil(kLease)
+                                   .withGuestPassword("gu3st-pass")
+                                   .withNoPath());
+
+  ASSERT_EQ(outcomeOf(body), "ok") << body;
+  ASSERT_EQ(mesh.sendCount(), 1);
+  EXPECT_TRUE(mesh.sends()[0].scoped);
+  EXPECT_EQ(codeOf(mesh.sends()[0].scope), codeOf("dk")) << "it went out in " << mesh.sends()[0].scope;
+  EXPECT_NE(body.find("flood, scope dk"), std::string::npos) << body;
+}
+
+// A name that is no region's, and a mesh that cannot send in a named scope at all: the same
+// answer, and for either **nothing goes on the air**. A measurement made in the wrong scope would
+// be worse than no measurement.
+TEST_F(FloodTest, AScopeThisExitNodeCannotFloodInIsUnsupportedWithNothingSent) {
+  mesh.setGuestPassword("gu3st-pass");
+  long long id = 12430;
+  for (const char* named : {"*", "", "$private", "dk nowhere", "#"}) {
+    mesh.forgetSends();
+    const std::string body = run(fake::Job(id++, "route.flood")
+                                     .atClass("guest")
+                                     .leasedUntil(kLease)
+                                     .withGuestPassword("gu3st-pass")
+                                     .withPayload(std::string("{\"scope\":\"") + named + "\"}")
+                                     .withNoPath());
+    EXPECT_EQ(outcomeOf(body), "unsupported") << named << ": " << body;
+    EXPECT_EQ(mesh.sendCount(), 0) << named << ": the fake mesh saw a send";
+    EXPECT_EQ(mesh.logins(), 0) << named;
+    EXPECT_NE(body.find("cannot flood in the scope the job named"), std::string::npos) << body;
+    EXPECT_EQ(transactionsOf(body), 0) << named << ": nothing was sent, so nothing was spent";
+  }
+}
+
+TEST_F(FloodTest, AMeshWithoutTheSeamIsUnsupportedForAnyNamedScopeAndFloodsItsOwnWithout) {
+  // The seam's own default (IMesh::scopeTheNextFloodAs returns false), which is what a firmware
+  // built on this library has until it implements it.
+  mesh.setTakesANamedFloodScope(false);
+  mesh.setGuestPassword("gu3st-pass");
+  mesh.setReturnPath({0x86, 0x23}, 2);
+
+  const std::string named = run(fake::Job(12440, "route.flood")
+                                    .atClass("guest")
+                                    .leasedUntil(kLease)
+                                    .withGuestPassword("gu3st-pass")
+                                    .withPayload("{\"scope\":\"dk-jylland\"}")
+                                    .withNoPath());
+  EXPECT_EQ(outcomeOf(named), "unsupported") << named;
+  EXPECT_EQ(mesh.sendCount(), 0) << "nothing on the air for a scope this mesh cannot send in";
+
+  // And a `route.flood` that names none is the job it always was on such a mesh: this board's own
+  // scope, which needs no seam at all.
+  mesh.forgetSends();
+  const std::string own = run(fake::Job(12441, "route.flood")
+                                  .atClass("guest")
+                                  .leasedUntil(kLease)
+                                  .withGuestPassword("gu3st-pass")
+                                  .withNoPath());
+  EXPECT_EQ(outcomeOf(own), "ok") << own;
+  ASSERT_EQ(mesh.sendCount(), 1);
+  EXPECT_EQ(codeOf(mesh.sends()[0].scope), codeOf("dk"));
+}
+
+// **This board's own scope is its owner's.** What `get flood.scope` and the heartbeat print comes
+// from `IMesh::floodScope()` and `JobRunner::describeFlood()`, and a `route.flood` that named
+// another region moves neither - the name never reaches the stored setting, and the counts in that
+// line do not move for such a job either.
+TEST_F(FloodTest, AScopedRouteFloodLeavesTheBoardsOwnScopeAndItsLineExactlyAsTheyWere) {
+  mesh.setGuestPassword("gu3st-pass");
+  mesh.setReturnPath({0x86, 0x23}, 2);
+  const std::string scopeBefore = mesh.floodScope() == nullptr ? "(none)" : mesh.floodScope();
+  const std::string lineBefore = floodLine();
+
+  const std::string body = run(fake::Job(12450, "route.flood")
+                                   .atClass("guest")
+                                   .leasedUntil(kLease)
+                                   .withGuestPassword("gu3st-pass")
+                                   .withPayload("{\"scope\":\"dk-jylland\"}")
+                                   .withNoPath());
+  ASSERT_EQ(outcomeOf(body), "ok") << body;
+
+  const std::string scopeAfter = mesh.floodScope() == nullptr ? "(none)" : mesh.floodScope();
+  EXPECT_EQ(scopeAfter, scopeBefore) << "the region every other flood of this board goes out in";
+  EXPECT_EQ(scopeAfter, "dk");
+  EXPECT_EQ(floodLine(), lineBefore) << "and the line `status` prints, counts and all: " << floodLine();
+}
+
 // ---- what the board does with it, read off the source ------------------------------------------
 
 // `AgentMesh` has **one** place a flood of this board goes out, and it is the only place a
@@ -546,6 +703,49 @@ TEST(Board, EveryFloodGoesOutThroughTheOnePlaceAndNoDirectSendCarriesACode) {
     at = end;
   }
   EXPECT_EQ(text.find("sendZeroHop("), std::string::npos) << "this firmware sends no zero-hop packet";
+}
+
+
+// The named scope, in the same file and the same one place (task p1.29-86): the key the scoped arm
+// hashes under is **either** this board's own or the one a job named, chosen before the single
+// `sendFlood` call so that the grep above still finds two and only two; the name is taken and
+// forgotten by the send that uses it; and nothing of this board's own scope - the name, its key,
+// the unscoped flag - is written by `scopeTheNextFloodAs` at all, which is what keeps
+// `get flood.scope` and the heartbeat saying what they said.
+TEST(Board, ANamedScopeIsTheSameOnePlaceAndTouchesNothingOfTheBoardsOwn) {
+  const std::string text = readWhole(fs::path(PROJECT_DIR) / "src" / "mesh" / "AgentMesh.cpp");
+  ASSERT_FALSE(text.empty());
+
+  const size_t from = text.find("bool AgentMesh::scopeTheNextFloodAs(const char* region) {");
+  ASSERT_NE(from, std::string::npos) << "the seam is not implemented on this board";
+  const size_t to = text.find("\n}\n", from);
+  ASSERT_NE(to, std::string::npos);
+  const std::string body = text.substr(from, to - from);
+  EXPECT_NE(body.find("if (region == nullptr) return true;"), std::string::npos)
+      << "nullptr drops a name already given, which is what the end of such a job does";
+  EXPECT_NE(body.find("if (!isFloodScopeValue(region) || floodScopeIsUnscoped(region)) return false;"),
+            std::string::npos)
+      << "the names it takes are the key table's, less `*`, which is no region at all";
+  for (const char* own : {"floodScope_", "floodScopeKey_", "floodScopeUnscoped_", "floodMode_"}) {
+    EXPECT_EQ(body.find(own), std::string::npos)
+        << "scopeTheNextFloodAs writes " << own << ": this board's own scope is its owner's";
+  }
+
+  const size_t out = text.find("SendResult AgentMesh::floodOut(mesh::Packet* pkt) {");
+  ASSERT_NE(out, std::string::npos);
+  const size_t outEnd = text.find("\n}\n", out);
+  ASSERT_NE(outEnd, std::string::npos);
+  const std::string flood = text.substr(out, outEnd - out);
+  const size_t taken = flood.find("const bool named = haveNamedFloodScope_;");
+  const size_t forgotten = flood.find("haveNamedFloodScope_ = false;");
+  const size_t chosen = flood.find("const uint8_t* key = named ? namedFloodScopeKey_ : floodScopeKey_;");
+  ASSERT_NE(taken, std::string::npos);
+  ASSERT_NE(forgotten, std::string::npos);
+  ASSERT_NE(chosen, std::string::npos);
+  EXPECT_LT(taken, forgotten) << "the name is read and then dropped, by the send that took it";
+  EXPECT_LT(forgotten, chosen) << "and dropped before anything can return without dropping it";
+  EXPECT_NE(flood.find("codes[0] = transportCodeFor(key,"), std::string::npos)
+      << "one code, over whichever key was chosen";
 }
 
 // The citations this port rests on, held against the pinned source on disk - the half of the
