@@ -117,3 +117,38 @@ nothing else; the heartbeat's are unedited.
 - At the 1.19 sync the text follows the pin by itself; `docs/upstream.md` has a row that
   says to read upstream's `build.sh` again.
 - MeshMapper's broker and the two columns are the two *after an update* items above.
+
+## First lines from a ThinkNode M7 (10 December, two screenshots from Thomas)
+
+`status` on 0.7.11+1ea1025, three minutes after a power-on.
+
+- **Read for the first time, and as the reports expected:** a console on the board's USB
+  socket; PSRAM found (8.4 MB free); the radio hears (28 frames, noise floor -98 dBm, not
+  the wrapper's -110); the cable up at 100 Mbit/s full duplex with an address by DHCP, its
+  MAC the station's plus one with the local bit set; `the cable carries` and WiFi never
+  started; a time from SNTP; `oled none`.
+- **Not read yet:** a packet sent (`tx 0`), a heartbeat, the brokers, the cable pulled, a
+  board on PoE alone, an update.
+- [ ] **[open] Nothing this board is told is kept.** `set meshmaster.token` answers
+  `could not be stored in NVS`, and `identity` is `none`. The first is the `nvs`
+  partition and the second the file system on `spiffs` (`src/main.cpp`: `SPIFFS.begin`
+  ~L1323, `setUpIdentity` ~L463), which are the two places this firmware writes flash
+  while it runs. Without an identity there is no heartbeat and no observer.
+  - **Flashed as the README says:** the merged image, by flasher.meshcore.io. So the
+    table on the flash is ours and the board booted from it.
+  - **`update` says `table other` and names no `app0`.** `readTable` reads the sector at
+    0x8000 with `esp_flash_read` (`src/platform/TableFlash.cpp`), was told the read
+    succeeded, and found no entry at all. So the flash driver hands back bytes that are
+    not on the flash, while code runs from that same flash without a fault.
+  - **The cause, as far as a reading goes:** task 81 moved one key for this board,
+    `CONFIG_SPIRAM_MODE_OCT`, and its defaults file says nothing else of the block needs
+    moving. The Arduino core's own octal build (`tools/sdk/esp32s3/qio_opi`, 2.0.17) also
+    sets `CONFIG_SPIRAM_BOOT_INIT` and `CONFIG_SPIRAM_IGNORE_NOTFOUND`; its quad build,
+    which `sdkconfig.defaults` is, sets neither. Without the first the PSRAM is started
+    late, by the core's `psramInit()`, after the flash driver has taken its clock from
+    the bus as it then stood. Octal PSRAM at 80 MHz doubles that bus's clock, so the
+    driver then speaks to the flash at twice the speed. Only a board can confirm it.
+  - **So 0.7.11's M7 image cannot be provisioned,** by anybody. The two Heltec images are
+    not touched by this: their PSRAM mode changes no clock.
+  - `error: NVS could not be opened` is printed at boot to the port alone and is not in
+    `dump`; `status` has no line for a board that cannot store.
