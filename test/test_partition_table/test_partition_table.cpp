@@ -21,6 +21,11 @@
 //               firmware runs - the first that holds ends it and the sentence changes with it.
 //   the files   the two csv files of a board differ by the app1 line and by nothing else, and the
 //               slot the firmware's own bytes carry is at the offset and size the task names.
+//   the map     and, since task p1.30-87, whether the flash driver reads what is on the flash at
+//               all: the same sector read the driver's way and through the memory map, and
+//               compared. The scripted sector has a second buffer for it, because a board whose
+//               driver hands back bytes that are not on the flash is exactly what has to be
+//               scripted - a ThinkNode M7 on 0.7.11 was one, and nothing said so.
 //
 // The tables themselves are the committed arrays of src/platform/TableBytes.cpp, which
 // tools/check-table-bytes.py holds against boards/partitions/*.csv and against the merged image
@@ -69,8 +74,18 @@ class ScriptedSector final : public mm::TableFlash {
   int writeFailsTimes = 0;                     // the next N writes fail, whatever they carry
   int corruptTimes = -1;                       // how many writes `corruptAt` spoils; -1 is every one
   const unsigned char* refuseTable = nullptr;  // a write of exactly these bytes fails, always
+  // The same sector read the **other** way (task p1.30-87): what the memory map would hand back.
+  // It is a buffer of its own so that a driver which reads bytes that are not on the flash can be
+  // scripted at all; `theMapAgrees()` is a healthy board and is where every test of it starts.
+  unsigned char mapped[kTableSectorLen];
+  int mapReads = 0;
+  bool mapMissing = false;    // a platform with no second way to the flash
+  bool mapReadFails = false;  // one that has it and could not use it this time
 
-  ScriptedSector() { std::memset(sector, 0xFF, sizeof sector); }
+  ScriptedSector() {
+    std::memset(sector, 0xFF, sizeof sector);
+    std::memset(mapped, 0xFF, sizeof mapped);
+  }
 
   // The sector as a merged image leaves it: the table, then 0xFF to the end.
   void hold(const unsigned char* table) {
@@ -78,10 +93,20 @@ class ScriptedSector final : public mm::TableFlash {
     std::memset(sector + kTableBytesLen, 0xFF, kTableSectorLen - kTableBytesLen);
   }
 
+  // Both ways read the same bytes, which is every board but a broken one.
+  void theMapAgrees() { std::memcpy(mapped, sector, sizeof mapped); }
+
   bool read(size_t at, unsigned char* into, size_t len) override {
     reads++;
     if (readFails || at + len > kTableSectorLen) return false;
     std::memcpy(into, sector + at, len);
+    return true;
+  }
+
+  bool readThroughTheMap(size_t at, unsigned char* into, size_t len) override {
+    mapReads++;
+    if (mapMissing || mapReadFails || at + len > kTableSectorLen) return false;
+    std::memcpy(into, mapped + at, len);
     return true;
   }
 
@@ -144,6 +169,10 @@ TableKind wordFor(const unsigned char* held, const unsigned char* oneSlot) {
   return mm::readTable(flash, oneSlot).kind;
 }
 
+// What `theDriverAgreesWithTheMap` found, with the sector held and the map made to agree first:
+// every test of it starts from a healthy board and spoils one thing.
+mm::MapReading mapCheckOf(ScriptedSector& flash) { return mm::theDriverAgreesWithTheMap(flash); }
+
 // The data lines of a csv: comments and blank lines dropped, whitespace squeezed, so that two
 // files can be compared by what they say rather than by how they are laid out.
 std::vector<std::string> dataLines(const fs::path& csv) {
@@ -164,6 +193,105 @@ std::vector<std::string> dataLines(const fs::path& csv) {
 }
 
 }  // namespace
+
+// ---- the driver against the map (task p1.30-87) -----------------------------------------------
+
+TEST(TheDriverAndTheMap, AHealthyBoardAgreesAndSaysNothing) {
+  ScriptedSector flash;
+  flash.hold(mm::kTable8MBOneSlot);
+  flash.theMapAgrees();
+  const mm::MapReading r = mapCheckOf(flash);
+  EXPECT_EQ(mm::MapAgreement::Agrees, r.how);
+  EXPECT_STREQ("", r.line) << "nothing is printed on a board where the two agree";
+  EXPECT_EQ(0, flash.erases);
+  EXPECT_EQ(0, flash.writes) << "the check reads and never writes";
+  EXPECT_EQ(kTableSectorLen / 256, static_cast<size_t>(flash.reads)) << "the whole sector, in chunks";
+  EXPECT_EQ(flash.reads, flash.mapReads) << "and the whole of it both ways";
+}
+
+TEST(TheDriverAndTheMap, OneByteApartIsTheByteTheLineNames) {
+  ScriptedSector flash;
+  flash.hold(mm::kTable8MBOneSlot);
+  flash.theMapAgrees();
+  flash.sector[0x38] = static_cast<unsigned char>(flash.mapped[0x38] ^ 0xFF);
+  const mm::MapReading r = mapCheckOf(flash);
+  EXPECT_EQ(mm::MapAgreement::Differs, r.how);
+  EXPECT_EQ(size_t{0x38}, r.at);
+  EXPECT_EQ(flash.sector[0x38], r.fromDriver);
+  EXPECT_EQ(flash.mapped[0x38], r.fromMap);
+  const std::string line(r.line);
+  EXPECT_NE(std::string::npos, line.find("byte 0x038")) << line;
+  EXPECT_NE(std::string::npos, line.find("driver 0x")) << line;
+  EXPECT_NE(std::string::npos, line.find("map 0x")) << line;
+  EXPECT_NE(std::string::npos, line.find("nothing this board is told can be kept")) << line;
+  EXPECT_EQ(0, flash.erases);
+  EXPECT_EQ(0, flash.writes);
+}
+
+TEST(TheDriverAndTheMap, TheFirstDifferingByteIsTheOneReported) {
+  ScriptedSector flash;
+  flash.hold(mm::kTable8MBOneSlot);
+  flash.theMapAgrees();
+  flash.sector[0x400] ^= 0x01;
+  flash.sector[0x120] ^= 0x01;
+  const mm::MapReading r = mapCheckOf(flash);
+  EXPECT_EQ(mm::MapAgreement::Differs, r.how);
+  EXPECT_EQ(size_t{0x120}, r.at) << "the first, and the check stops there: one is the whole answer";
+}
+
+TEST(TheDriverAndTheMap, AByteAboveTheEntriesIsFoundToo) {
+  // The 0x400 above the table is 0xFF on a healthy board, and it is as much the driver's business
+  // as the entries are: this is a check of the flash, not of the table.
+  ScriptedSector flash;
+  flash.hold(mm::kTable8MBOneSlot);
+  flash.theMapAgrees();
+  flash.sector[kTableSectorLen - 1] = 0x00;
+  const mm::MapReading r = mapCheckOf(flash);
+  EXPECT_EQ(mm::MapAgreement::Differs, r.how);
+  EXPECT_EQ(kTableSectorLen - 1, r.at);
+}
+
+TEST(TheDriverAndTheMap, AWholeSectorOfOtherBytesIsStillOneReport) {
+  // What a wrongly clocked driver really looks like: nothing it reads is what is there.
+  ScriptedSector flash;
+  flash.hold(mm::kTable8MBOneSlot);
+  flash.theMapAgrees();
+  std::memset(flash.sector, 0x00, kTableSectorLen);
+  const mm::MapReading r = mapCheckOf(flash);
+  EXPECT_EQ(mm::MapAgreement::Differs, r.how);
+  EXPECT_EQ(size_t{0}, r.at);
+  EXPECT_EQ(1, flash.reads) << "it stops at the first chunk that disagrees";
+}
+
+TEST(TheDriverAndTheMap, APlatformWithNoSecondWayClaimsNothing) {
+  ScriptedSector flash;
+  flash.hold(mm::kTable8MBOneSlot);
+  flash.theMapAgrees();
+  flash.mapMissing = true;
+  const mm::MapReading r = mapCheckOf(flash);
+  EXPECT_EQ(mm::MapAgreement::NotChecked, r.how) << "a host has no memory map of a flash, and nothing is claimed";
+  EXPECT_STREQ("", r.line);
+  EXPECT_EQ(0, flash.reads) << "and the sector is not read the driver's way for nothing";
+}
+
+TEST(TheDriverAndTheMap, ReadsThatDoNotHappenClaimNothing) {
+  for (bool driverFails : {true, false}) {
+    ScriptedSector flash;
+    flash.hold(mm::kTable8MBOneSlot);
+    flash.theMapAgrees();
+    flash.sector[0x10] ^= 0x01;  // they really do differ, and it still claims nothing
+    if (driverFails) {
+      flash.readFails = true;
+    } else {
+      flash.mapReadFails = true;
+    }
+    const mm::MapReading r = mapCheckOf(flash);
+    EXPECT_EQ(mm::MapAgreement::NotChecked, r.how) << (driverFails ? "the driver's read failed" : "the map's did");
+    EXPECT_STREQ("", r.line);
+    EXPECT_EQ(0, flash.erases);
+    EXPECT_EQ(0, flash.writes);
+  }
+}
 
 // ---- the word ---------------------------------------------------------------------------------
 

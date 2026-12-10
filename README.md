@@ -85,11 +85,31 @@ panel code is in its image, `status` says `oled none`, and `display.timeout` is
 not a key on it at all (`get`, `help` and the report to meshmaster.dk leave it
 out and a `set` of it is refused in a sentence). And its PSRAM module is
 **octal** where the one ESP-IDF configuration every board is built under says
-quad, so it reads one key of its own after that file —
-[`sdkconfig.thinknode_m7.defaults`](sdkconfig.thinknode_m7.defaults), held with
-its reason by `tools/check-sdkconfig.py`. **Nobody releasing this firmware has
-run it on an M7**; its release notes say so until a console log comes back from
-somebody who has.
+quad, so it reads a second defaults file after that one —
+[`sdkconfig.thinknode_m7.defaults`](sdkconfig.thinknode_m7.defaults), every key
+held with its reason by `tools/check-sdkconfig.py`.
+
+**That file is the core's own octal build, whole.** The Arduino core is shipped
+built twice for this chip, once for a quad PSRAM module and once for an octal
+one, and everything the two configurations differ on is a key the module
+decides: the mode, and **starting the PSRAM at boot rather than afterwards**.
+Octal PSRAM is sampled at both clock edges, so the ESP-IDF runs the clock the
+flash and the PSRAM share at twice the speed and halves the flash's divider to
+keep the flash where it was — and a board that starts its PSRAM *after* the
+flash driver has read that divider is left with a driver clocking the flash at
+twice its rate, handing back bytes that are not on it with no error at all,
+while the code keeps running because the processor reads through the cache on
+the other port. That is a board that boots, talks, hears the radio and can keep
+**nothing**: no settings, no token, no identity, no file system. 0.7.11's image
+for the M7 was one, which is why `tools/check-sdkconfig.py` now reads both of
+the core's builds on every board build and refuses any key of that list this
+board neither follows nor excuses with a reason — a second one cannot go
+missing quietly. The firmware also reads its own partition table twice at
+boot, once through the driver and once through the memory map, and says so when
+the two disagree ([`docs/console.md`](docs/console.md), *the `!!` lines*).
+
+**Nobody releasing this firmware has run it on an M7**; its release notes say
+so until a console log comes back from somebody who has.
 
 On Windows `pio test -e native` needs a C++ compiler the machine usually has
 only inside a container;
@@ -824,7 +844,10 @@ reading.
   native test walks `src/` and `lib/` and fails when one of those calls is
   anywhere but the file named for it — in another of the three included — and
   when any file but that one defines `verifyRollbackLater()`
-  (`test/test_flash_writes`).
+  (`test/test_flash_writes`). The same rail holds the one *reading* call that
+  picks a raw address rather than a partition: the firmware maps the table's
+  sector into memory once at boot to hold the flash driver's bytes against the
+  map's, and the file that picks that page is the file that picks the sector.
 - **A new firmware is kept only when it has reached the server.** An image
   switched to runs **on trial** for ten minutes from its boot, and it is kept
   only when all three of these have been seen in that one boot: the mesh

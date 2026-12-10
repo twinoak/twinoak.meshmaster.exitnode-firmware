@@ -1239,6 +1239,18 @@ name server, no preference. The address comes by DHCP.
 - [ ] **⚠ `set meshmaster.token` is accepted and prints nothing of the token.**
       `ok meshmaster.token`, and `get meshmaster.token` says `set` and never the
       value. `dump` must have no line with the token in it.
+- [ ] **⚠ If it is refused** — `error: meshmaster.token could not be stored in
+      NVS` — **this board cannot store, and `status` now says which half.** Its
+      first line, above `firmware`, is `!!        cannot store: …`, and it names
+      one or more of three things: `NVS could not be opened`, `the identity could
+      not be saved`, or `the flash driver and the memory map disagree at byte
+      0x0NN of the table's sector`. The third is the fault and the other two are
+      its symptoms: the flash driver is reading bytes that are not on the flash,
+      which is what 0.7.11's image for this board did and did not say
+      ([`console.md`](console.md), *the `!!` lines*). **Send `status`, `dump` and
+      `update`** — all three, in that order — and stop the sheet here: nothing
+      below it will hold on a board that forgets. `dump` has the error lines in
+      the order the boot found them.
 
 ### Step 5 — Plug the cable in
 
