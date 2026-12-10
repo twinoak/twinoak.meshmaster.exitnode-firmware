@@ -13,7 +13,7 @@
 
 #pragma once
 
-#define AGENT_CORE_VERSION "0.7.11"
+#define AGENT_CORE_VERSION "0.7.12"
 
 namespace mm {
 
