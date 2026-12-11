@@ -25,5 +25,6 @@ in the order they were written, and the driver runs them in that order.
 
 | # | Task | Tag | Why it needed a session |
 |---|---|---|---|
+| 01 | [meshcore-companion-v1-19-0](01-meshcore-companion-v1-19-0.md) | companion-v1.19.0 | CI red on pull request #95 |
 
 Empty: every bump so far was green, or there has not been one yet.
