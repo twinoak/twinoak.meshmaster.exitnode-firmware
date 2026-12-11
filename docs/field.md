@@ -4,6 +4,11 @@ Written to be the only page open on a laptop beside a windowsill. It takes a
 Heltec V3 or V4 from a cable on a bench to an exit node that has been up for a
 week, and it says what every line the board can show you means.
 
+**With an Elecrow ThinkNode M7 in your hand, start at
+[§11](#11-a-thinknode-m7-from-the-box)** — the sheet for that board, which has an
+Ethernet port, no display, and which **nobody who wrote or released this firmware
+has ever run**.
+
 The desk-bound half of this — every command and every key — is
 [`console.md`](console.md); flashing and the images are
 [`README.md`](../README.md); the server's side of an exit node is
@@ -14,7 +19,9 @@ This page is the order of operations and the troubleshooting.
 
 ## 1. What you need with you
 
-- The board — a **Heltec V3** or a **Heltec V4**, with its antenna screwed on.
+- The board — a **Heltec V3** or a **Heltec V4**, with its antenna screwed on,
+  or an **Elecrow ThinkNode M7** ([§11](#11-a-thinknode-m7-from-the-box) is that
+  board's own sheet, and it needs a patch cable too).
   *Never power a LoRa board without an antenna.*
 - A USB-C cable that carries **data**. A charge-only cable is the single most
   common wasted half-hour.
@@ -30,6 +37,10 @@ serial console over the network and no captive portal
 "What it cannot do"). Whatever is typed here is typed once, at the bench.
 
 ## 2. The bench: from a dark board to a heartbeat
+
+**A Heltec's walk.** A ThinkNode M7 is provisioned with one thing typed — its
+token — because its cable carries and takes an address by DHCP:
+[§11](#11-a-thinknode-m7-from-the-box) is that board's walk in full.
 
 1. **Flash it.** `pio run -e heltec_v3 -t upload`, or the merged image from a
    release with `esptool` — [`README.md`](../README.md) has both lines. Use
@@ -208,7 +219,7 @@ and then one of four endings, which is what the tab finally says:
 | the ending | what it means, and what to do |
 |---|---|
 | *updated to X* (`committed`) | the new firmware runs and has proved itself. Nothing to do |
-| *rolled back* | it ran, did not prove itself, and the old one runs again. **Nothing to do at the window**: the exit node is itself again. The journal says what was missing — no wifi, no server, or *restarted during the trial* — so fix that and press *Update* again |
+| *rolled back* | it ran, did not prove itself, and the old one runs again. **Nothing to do at the window**: the exit node is itself again. The journal says what was missing — no link, no server, or *restarted during the trial* — so fix that and press *Update* again |
 | *refused* | nothing was switched, and the word says why: `inProgress` (an update was already in hand), `table` (this board's table is one the firmware will not write — `update` at the console says so), `current` (the release asked for is the one it runs), `fetch` (the release could not be downloaded) or `check` with a number 1 to 5 (the signature, the manifest, the image for this board, the file's hash, the descriptor) |
 | *stuck* | the board cannot say what happened. Walk to it: `update` on the console prints the ask, the step it reached and the journal |
 
@@ -249,8 +260,9 @@ come back at the same second:
 and each wait is that step plus or minus a quarter. The log says both numbers:
 `server: next attempt in 88 s (the 120 s step, jittered)`.
 
-**The link proven** is WiFi connected *and* a time that came off the network
-(`status` says `from sntp`, or `from server`). Then the board's own end is
+**The link proven** is the link that carries up *and* a time that came off the
+network (`status` says `from sntp`, or `from server`) — the cable on a board on a
+cable, WiFi on a board on WiFi. Then the board's own end is
 working and the only thing left not answering is meshmaster.dk, which deserves
 a call within two minutes rather than within ten: a release of the server costs
 a minute or two and the wait used to outlast it by a quarter of an hour, so the
@@ -323,6 +335,42 @@ accept the gap.
 **A 401.** `server: the token was refused (http 401)` halts everything but the
 console, because retrying fixes neither a revoked token nor a wrong one. Set
 `meshmaster.token` again and the loop starts without a reboot.
+
+### A board on a cable
+
+A ThinkNode M7 has an Ethernet port, and on that board `status` has a `cable`
+line and a `link` line beside the `wifi` one
+([`console.md`](console.md)). **The cable carries whenever it can; WiFi is the
+fallback and only ever one of the two is up.** So when such a board cannot reach
+the server, read the `link` line first — it says which link carries and what the
+rule is waiting for — and then the line of that link:
+
+| `link` says | what is going on | what to do |
+|---|---|---|
+| `the cable carries, wifi stopped` | the normal state of a board on a cable | nothing; the trouble is further out, as above |
+| `the cable has not answered yet` | the first five seconds of a boot | wait |
+| `the cable has a link and no address, N s before wifi starts` | the port is plugged into something, and DHCP has not replied | if it stays there, it is the DHCP server or the switch. The board falls back to WiFi by itself after 30 s **if `wifi.ssid` is set** |
+| `no cable, so wifi carries` | nothing is plugged in, or nothing is at the other end | check the cable and the port's own LEDs; the board is on WiFi meanwhile |
+| `no cable, and wifi.ssid is unset` | a board with no cable and no fallback | plug the cable back in, or set `wifi.ssid` and `wifi.pass` |
+| `the cable carries, wifi stops in N s` | the cable has just come back and WiFi is still carrying | wait; it is ten seconds |
+
+**Falling back takes as long as joining WiFi takes** — up to twenty seconds for
+the attempt, and the backoff above if it fails — because the two interfaces are
+never up together: there is one route and one set of name servers, and the `link`
+line is the answer rather than a guess. Pulling the cable on a board whose
+`wifi.ssid` is unset leaves it with no network at all, and `status` says so.
+
+**A change of carrier is a new connection**, exactly as a WiFi link that fell and
+came back is: the kept TLS connection to meshmaster.dk is remade, the clock asks
+the network for the time again, the broker sessions are made again, and the
+board's connect count — the heartbeat's `wifiReconnects` plus one — goes up by
+one. A fetch that was running when the carrier changed ends the way one does when
+WiFi drops under it, and `update fetch` begins it again
+([§9](#9-updating-a-board-that-is-already-in-the-field)).
+
+**The cable's own MAC is not the station's.** An M7 shows up in a router's lease
+list under one name and two addresses, one per link; a reservation for the cable
+is made by the address on the `cable` line.
 
 ## 7. Pulling the log ring
 
@@ -669,9 +717,9 @@ apply     switching; the board restarts now
 > status
 firmware  meshmaster-agent 0.8.0+1a2b3c4 on MeshCore companion-v1.18.0 (81dbae59) - on trial
 > update
-trial     on trial, 9 min 2 s left: mesh yes, wifi and clock yes, heartbeat not yet
+trial     on trial, 9 min 2 s left: mesh yes, link and clock yes, heartbeat not yet
           0.8.0+1a2b3c4, switched to from 0.7.2+4a4e791 at 2026-11-20T12:06:02Z; the bootloader undoes it if this boot does not end
-[12:06:48] I update: committing: mesh, wifi and the clock, and a heartbeat answered 17 s into the trial
+[12:06:48] I update: committing: mesh, the link and the clock, and a heartbeat answered 17 s into the trial
 > update
 last      committed: 0.8.0+1a2b3c4, from 0.7.2+4a4e791, switched at 2026-11-20T12:06:02Z
 ```
@@ -692,7 +740,7 @@ last      committed: 0.8.0+1a2b3c4, from 0.7.2+4a4e791, switched at 2026-11-20T1
   conditions and the same ten minutes.
 - **What to do with a board that went back.** Nothing, at the window: the old
   firmware is running and the exit node is itself again. `update` says what was
-  missing — `rolled back: no wifi…`, `rolled back: no server…`, or
+  missing — `rolled back: no link…`, `rolled back: no server…`, or
   *restarted during the trial* with the reset's own reason — and `reboots`
   says when.
   Fix what the sentence names (the access point, the token, the server) and
@@ -900,7 +948,7 @@ running and release B fetched:
       fetch a third release, switch the access point **off**, then
       `update apply`. Ten minutes after the new image boots the board restarts
       by itself and B is running again. Switch the WiFi back on: `update` says
-      `rolled back: no wifi...` and names the release it tried.
+      `rolled back: no link...` and names the release it tried.
 - [ ] **⚠ The power pulled one minute in is the same ending.** The same
       again, and the power pulled about a minute after the new image starts. At
       power-up **the old image runs** — the bootloader did it, not the
@@ -925,7 +973,7 @@ running and release B fetched:
       A, with the access point switched **off**, `update back`: the board
       switches to B, B's ten minutes go by without the WiFi, and the board comes
       back on **A** — the image the command was typed in. Switch the WiFi back
-      on: `update` says `rolled back: no wifi...` and names B.
+      on: `update` says `rolled back: no link...` and names B.
 - [ ] **⚠ `update back` is refused on a board that has never updated.** On a
       board that says `two` with nothing fetched, `update back` says the other
       slot holds nothing this firmware would boot, and nothing is switched.
@@ -1071,3 +1119,280 @@ meshmaster.dk's pile 4.52 deployed:
 - [ ] **⚠ The heartbeat still fits.** With every `mqtt` key set to its longest
       value, `server` shows heartbeats still going out and no
       `the heartbeat body did not fit` line in `dump`.
+
+## 11. A ThinkNode M7, from the box
+
+**For the person who has the board.** An Elecrow ThinkNode M7 is an ESP32-S3 with
+an LR1110 radio, 8 MB of flash, octal PSRAM, an **Ethernet port with PoE**, two
+LEDs, a button and **no display**. The firmware builds for it, every test it has
+passes, and **nobody who wrote or released it has one in their hand**: not one
+line of an M7's own console has been read. So this section is not a
+troubleshooting page, it is a **sheet** — a walk in the order you will meet it,
+with what to look for at each step and the lines to copy back. Everything above
+in this page is about a Heltec unless it says otherwise; sections
+[§3](#3-the-window) (the window), [§6's *A board on a cable*](#a-board-on-a-cable)
+and [§9](#9-updating-a-board-that-is-already-in-the-field) (updating) apply as
+written.
+
+**What you need:** the board with its antenna screwed on (*never power a LoRa
+board without an antenna*), a USB-C cable that carries **data**, an Ethernet
+patch cable into a router or switch that hands out addresses by DHCP, a laptop
+with a terminal at 115 200 baud, and a login on meshmaster.dk that may register
+an exit node. A PoE injector or switch only for step 10.
+
+**Nothing here asks for a secret.** The token is typed at the board and copied
+back **nowhere** — not into a report, not into an issue, not into a chat. Where a
+step says *copy the line back*, it means the console line, which never contains
+the token, the WiFi passphrase or a repeater's password.
+
+### Step 1 — Flash it
+
+The release's file for this board is `meshmaster-agent-thinknode_m7-vX.Y.Z-merged.bin`
+for a board out of the box, and the plain `…-vX.Y.Z.bin` only for a board that is
+already running this firmware. [`README.md`](../README.md)'s *Flashing it* has
+the web-flasher and the `esptool` line; an M7 out of the box is the **merged**
+file.
+
+- [ ] **⚠ Which socket, and which device.** The board has one USB-C socket and
+      its USB identity is the ESP32-S3's own (`0x303A:0x1001`). Say **what the
+      laptop called the port** — `COM7`, `/dev/ttyACM0`, something else — and
+      whether the flasher found the chip without holding any button. If a button
+      had to be held, say which and for how long.
+- [ ] **⚠ The flash finished.** The flasher's own last line, copied back. 8 MB of
+      flash with the V3's partition table is what the image expects; a refusal
+      naming a size or an offset is the thing to report.
+
+### Step 2 — Open the console
+
+Open the port at **115 200 baud**. Expect the banner, then a `>` prompt.
+
+- [ ] **⚠ Does the prompt appear at all, and on which port?** *This is the first
+      unread thing about this board and everything below depends on it.* The
+      firmware writes to `Serial`, which this image builds as **UART0** and not
+      as the USB CDC port, and nobody has read an M7 to know where UART0 comes
+      out. Three endings, and which one it is is the answer:
+      **(a)** the banner and the `>` prompt on the USB-C port — the good one,
+      carry on; **(b)** a boot log that stops before any banner, with no prompt
+      and no answer to `status` — then UART0 is on the board's pins and not on
+      the socket, and the console is unreachable over USB. Copy back **whatever
+      the port did print**, byte for byte. That ending is a two-line change to
+      `platformio.ini` (the USB CDC console) and not a fault of the board, and it
+      is a task somebody has to do before the rest of this sheet can be walked;
+      **(c)** nothing at all — try another cable first, then say so.
+- [ ] **⚠ The boot's last line.** The last line `setup()` prints is
+      `stack: loop task: 16384 bytes, the least ever free N`. Seeing it means
+      the whole of `setup()` ran: no panel, the radio up, the identity made, the
+      watchdog armed, the updater's record read, the cable's driver started.
+      Copy the **whole boot log** back once — it is a few dozen lines and it is
+      the single most useful thing from this board.
+
+### Step 3 — `status`, before anything is typed
+
+- [ ] **⚠ `oled none`, and no `display.timeout`.** The `log` line's last word is
+      `oled none`, `get display.timeout` is refused as an unknown key, and
+      `help` does not list it. This board has no panel and nothing of one is in
+      its image.
+- [ ] **⚠ The identity.** 64 hex characters on the `identity` line. Write them
+      down: that is the board's **companion public key**, what the exit node is
+      known by, and it survives a reflash and an `erase confirm`.
+- [ ] **⚠ PSRAM was found.** The `heap` line ends with
+      `; psram free …, largest block …`. **If those two figures are missing, the
+      octal PSRAM configuration did not take** and this board is running with
+      its TLS buffers in the internal heap — copy the `heap` line back either
+      way.
+- [ ] **⚠ The radio, and the noise floor.** The `radio` line should read
+      `869.618 MHz, bw 62.5 kHz, sf 8, cr 8, tx 22 dBm` with `companion role, no
+      repeat`. The `frames` line's noise floor sitting at or near **−110 dBm** is
+      the LR1110 wrapper's *failed read* value and not a quiet band: read it
+      **twice, minutes apart**, and copy both.
+- [ ] **⚠ The clock starts at the epoch.** The `time` line says `no time`.
+      Upstream's M7 target does not start a fallback clock from backup memory, so
+      this board has no time at all until the network gives it one — unlike a
+      Heltec, which can come back from a reboot with an approximate one.
+- [ ] **⚠ The cable line exists, and says `no cable`.** With nothing plugged in:
+      `cable     no cable (0 connects, 0 drops), mac …, name meshmaster-xxxx`.
+      **A `cable` line reading `not found (the CH390 did not start)` is the
+      chip, its five SPI pins or the SPI host** — that is the end of the cable
+      half of this sheet and the line to report. The `link` line then says
+      `nothing carries (0 connects, 0 drops); no cable, and wifi.ssid is unset`.
+- [ ] **⚠ The two LEDs at rest.** Green is the status LED and **this firmware
+      never drives it**; blue is the LoRa transmit LED and MeshCore blinks it on
+      every transmission. Both are on when the pin is **low**, and the core
+      writes the blue one low in its own `begin()` — so **if the blue LED is lit
+      from boot and stays lit, say so**; it should be dark at rest.
+- [ ] **⚠ Is the board warm?** Upstream runs this board at **240 MHz** where a
+      Heltec runs at 80. Put a finger on it after ten minutes and say.
+
+### Step 4 — Type the token, and nothing else
+
+The token comes from meshmaster.dk: *Exit nodes → New* (`/exit-nodes/new`) —
+owner, label, location, hardware, transport **onboard**. It is shown once.
+
+```console
+> set meshmaster.token mma_…
+```
+
+**That is the whole of provisioning a board on a cable.** No `set wifi.ssid`, no
+`set wifi.pass`, and **there is no key for the cable at all**: no address, no
+name server, no preference. The address comes by DHCP.
+
+- [ ] **⚠ `set meshmaster.token` is accepted and prints nothing of the token.**
+      `ok meshmaster.token`, and `get meshmaster.token` says `set` and never the
+      value. `dump` must have no line with the token in it.
+- [ ] **⚠ If it is refused** — `error: meshmaster.token could not be stored in
+      NVS` — **this board cannot store, and `status` now says which half.** Its
+      first line, above `firmware`, is `!!        cannot store: …`, and it names
+      one or more of three things: `NVS could not be opened`, `the identity could
+      not be saved`, or `the flash driver and the memory map disagree at byte
+      0x0NN of the table's sector`. The third is the fault and the other two are
+      its symptoms: the flash driver is reading bytes that are not on the flash,
+      which is what 0.7.11's image for this board did and did not say
+      ([`console.md`](console.md), *the `!!` lines*). **Send `status`, `dump` and
+      `update`** — all three, in that order — and stop the sheet here: nothing
+      below it will hold on a board that forgets. `dump` has the error lines in
+      the order the boot found them.
+
+### Step 5 — Plug the cable in
+
+Plug the patch cable into the RJ45 socket with the board already running, and
+watch the socket's own link and activity LEDs.
+
+- [ ] **⚠ The log, within about two seconds.** `cable: link up, 100 Mbit/s full
+      duplex`, then one line `cable: 192.168.x.y`. Copy both.
+- [ ] **⚠ What the speed really is.** The library answers *100* and *full* when
+      its own read of the chip fails, so `100 Mbit/s full duplex` **on a 10 Mbit
+      hub** would be the library and not the board. If you have a managed switch,
+      say what the switch thinks the port negotiated.
+- [ ] **⚠ An address, or not.** If the `cable` line stays
+      `waiting for an address`, the DHCP server did not answer. With `wifi.ssid`
+      unset the board waits there for ever and says so; the `link` line is the
+      count-down when WiFi *is* set (step 9).
+- [ ] **⚠ The clock and the server follow by themselves.**
+      `clock: … from sntp`, then `server: GET …/agent/v1/config` and
+      `server: config ok: agent <id> "<label>" …`.
+
+### Step 6 — `status`, with the cable carrying
+
+This is the deliverable of the whole cable: **one thing typed, and the board is
+an exit node.**
+
+- [ ] **⚠ The three lines, copied back as they are.**
+      `cable     connected, 100 Mbit/s full duplex, 192.168.x.y (1 connects, 0 drops), mac …, name meshmaster-xxxx`;
+      `wifi      off, wifi.ssid is unset, mac …, name meshmaster-xxxx`;
+      `link      the cable carries (1 connects, 0 drops); the cable carries; wifi.ssid is unset, so there is no fallback`.
+- [ ] **⚠ `time` says `from sntp`, and `server` says it was answered.**
+- [ ] **⚠ The cable's MAC is not the station's.** The `cable` line's MAC should be
+      the station's with its **last byte plus one and the locally-administered
+      bit set** (`34:85:18:1a:2b:3c` → `36:85:18:1a:2b:3d`), and the **name is
+      the same on both lines**. Copy both lines and both MACs.
+- [ ] **⚠ One board, one name, in the router's lease list.** The M7 should appear
+      **once by name** — `meshmaster-xxxx` — with the cable's address against it.
+      **If the router shows the board under the framework's own name instead**
+      (`espressif`, `esp32-…`), the hostname did not reach the DHCP request: say
+      what the router shows.
+- [ ] **⚠ The heap, with the cable up and no brokers yet.** `status`' `heap`
+      line as it stands here, and `get mqtt.status`' `tls` line, which should say
+      `… in psram: N allocation(s) routed there, M fell back`. The driver's
+      receive task and its DMA buffer come out of the same internal heap the
+      broker slots are gated on, so this reading is the one to take **before**
+      step 8 opens them.
+
+### Step 7 — The exit node's page on meshmaster.dk
+
+- [ ] **⚠ The row goes online within one poll interval,** and the transport
+      column says **`onboard · ThinkNode M7`**.
+- [ ] **⚠ The page's three fields.** **Board** `thinknode_m7`, **Firmware** the
+      MeshCore release this image is built from, **Agent version** the firmware's
+      own. **Companion key** the same 64 characters `status` showed.
+- [ ] **⚠ `errors` and `server` at the console** agree with the page: the
+      heartbeat going out on its interval, and the counters at zero.
+
+### Step 8 — The air: a packet heard, and a packet sent
+
+Put the board at a window ([§3](#3-the-window)) and leave it ten minutes.
+
+- [ ] **⚠ A packet heard.** `mesh` lists the adverts heard with their names,
+      roles, hops and SNR; `status`' `frames` line counts them by type. **If the
+      repeater you care about is not in that list at zero hops, move the board**
+      before anything else.
+- [ ] **⚠ A packet sent, and the blue LED.** `discover.scopes` starts a sweep:
+      `status`' `frames` line's `tx` counter moves, `jobs` shows the
+      transactions, and **the blue LED should blink** while something is on the
+      air. This is where a wrong RF-switch table or a wrong transmit power would
+      show up as *nothing answers* from repeaters that hear a Heltec in the same
+      place — so if a Heltec at that window reaches a repeater and the M7 does
+      not, say so with both `mesh` listings.
+- [ ] **⚠ The I²C bus, if the boot ever stalls.** The clock helper probes I²C
+      while the radio comes up. A boot that stops there, or a radio that fails to
+      initialise, is the first place to look; copy the boot log.
+- [ ] **⚠ The brokers, over the cable.** `set mqtt.iata <your region>`, then
+      `set mqtt1.preset meshview` and `set mqtt2.preset meshmapper`:
+      `get mqtt.status` should show **both slots `connected`** with their
+      `connects` counters moving. The TLS handshakes go over the cable with no
+      code of ours knowing it — a slot that cannot connect over the cable but
+      **can** over WiFi is the netif's name servers or its MTU, and the slot's
+      `last error` is the line to copy.
+- [ ] **⚠ And then an hour with both slots up.** `status`' `heap` line and
+      `get mqtt.status`' `memory` and `tls` lines, **an hour after both slots are
+      connected**. `M fell back` should be **0**. **These are the most valuable
+      figures on this sheet**: every number in this board's profile inside the
+      firmware is today the V3's measured figure used as a guess, and these are
+      what replace them.
+
+### Step 9 — Pull the cable, with WiFi set as the fallback
+
+Now set the fallback, so the board has somewhere to go:
+`set wifi.ssid …` and `set wifi.pass …` (the passphrase echoes as asterisks and
+is printed by nothing afterwards). Nothing joins: the log says
+`wifi: not started, the cable carries` and the `wifi` line reads
+`stopped, <ssid> is the fallback and the cable carries (0 connects, 0 drops)`
+**at once**, because **only ever one interface is up** and while the cable
+carries the station is down.
+
+Then **pull the cable**.
+
+- [ ] **⚠ The log, in this order.** `cable: link dropped`,
+      `link: nothing carries …`, `wifi: connecting to <ssid> (attempt 1)`,
+      `wifi: connected, …`, `link: wifi carries (2 connects, 1 drops); no cable,
+      so wifi carries`, `clock: sntp started …`, and at the next server call
+      `uplink: the link was remade; …`. Copy the lot.
+- [ ] **⚠ How long it took.** It should take about as long as **joining that
+      WiFi** takes and no longer. Say how many seconds.
+- [ ] **⚠ `status` afterwards.** `link` reads `wifi carries (2 connects, 1 drops)`
+      and `errors` shows `wifiReconnects 1` — the heartbeat's own name for *a
+      connection of any kind*.
+- [ ] **⚠ And the server never noticed.** The exit node's page stays online
+      across the change; at most one heartbeat is late.
+- [ ] **⚠ `wifi` still scans.** `wifi` at the console lists the networks this
+      board can see, with their signal — both while WiFi carries and while it is
+      `stopped` and the cable carries, because the station stays in STA mode
+      either way. This board's WiFi is the ESP32-S3's own, as on both Heltecs,
+      and nothing of the cable touched it.
+
+### Step 10 — Put the cable back, and the rest
+
+- [ ] **⚠ The cable comes back and WiFi goes, ten seconds later and not sooner.**
+      `cable: link up …`, `cable: <address>`, then — after ten seconds —
+      `wifi: stopped` and `link: the cable carries (3 connects, 1 drops); the
+      cable carries, wifi stopped`.
+- [ ] **⚠ Two quick pulls change nothing.** Pull the cable and put it straight
+      back, twice in a row: **nothing should stop**, and the `link` line should
+      stay `wifi carries` throughout. That ten-second hold is exactly what it is
+      for.
+- [ ] **⚠ An update over the cable.** With the cable carrying and `wifi.ssid`
+      **unset**: `update fetch <id>`, then `update apply`. `update trial` should
+      show its second condition met once the cable is up with the clock off the
+      network, and the ending should be `committed`. **A `rolled back: no link…`
+      with a working cable is a bug and the thing to report.** And once, the
+      harder one: **pull the cable in the middle of a fetch** and see the fetch
+      end and `update fetch` begin again, as a dropped WiFi does today
+      ([§9](#9-updating-a-board-that-is-already-in-the-field)).
+- [ ] **⚠ A board fed by PoE alone, for an hour.** No USB at all. The console is
+      then unreachable, so what says it is up is the **exit node's page**:
+      online, heartbeats arriving. The CH390, a radio at 240 MHz and the WiFi
+      station's idle current together are a load nobody has measured on a PoE
+      injector — say what injector or switch it was, and whether it held.
+- [ ] **⚠ Anything the board did that is not in this sheet.** A restart nobody
+      asked for (`reboots` says why), a line that looks wrong, a counter that
+      climbs. `dump` pulls the log ring out ([§7](#7-pulling-the-log-ring)) and
+      holds nothing a terminal has not already shown.

@@ -54,11 +54,30 @@ std::string readOne(const std::string& dir, const char* name) {
 
 std::string readFixture(const char* name) { return readOne(FIXTURES_DIR, name); }
 
-// The thirteen types of API §3, in the order MeshMaster.Contracts' JobTypes.All gives them -
+// The fourteen types of API §3, in the order MeshMaster.Contracts' JobTypes.All gives them -
 // which is the order the fixture carries. Since task 05 that is the firmware's own list,
 // kJobTypes: the heartbeat advertises every type, and this test holds the bytes it sends to the
 // fixture. When meshmaster.dk adds a job type the fixture moves, and so must the list.
 const char* const* const kAllJobTypes = mm::kJobTypes;
+
+// **The firmware is one type ahead of the copied fixtures** (task p1.29-86). `route.flood` is
+// this release's; meshmaster.dk's task p4.58-282 adds it to `JobTypes.All`, and the fixtures that
+// repository generates will carry it in `jobTypes` the day the sync brings them across. A copied
+// fixture is **never edited here** - its SHA-256 is in MANIFEST.txt and CI checks it - so until
+// then the expectation is the fixture's own bytes with the one type appended to that array and
+// **nothing else touched**: every other byte of every heartbeat is still held to the contract.
+// The day the sync lands, this helper goes and the comparison is the file again (this pile's
+// FOLLOWUPS.md).
+//
+// A heartbeat fixture whose `jobTypes` is empty - `AgentHeartbeatNoKey.json`, the unit with no
+// radio identity - has no list to add to and comes back unchanged.
+std::string heartbeatFixture(const char* name) {
+  std::string text = readFixture(name);
+  const std::string last = "\"reboot\"]";
+  const size_t at = text.find(last);
+  if (at == std::string::npos) return text;
+  return text.replace(at, last.size(), "\"reboot\",\"route.flood\"]");
+}
 
 std::string heartbeatJson(const mm::Heartbeat& hb) {
   char out[2048];
@@ -101,7 +120,7 @@ mm::Heartbeat theFixturesSample(const mm::ErrorCounter* errors, int errorCount) 
 }
 
 TEST(Heartbeat, TheSameInputMakesTheDotNetFixtureByteForByte) {
-  const std::string fixture = readFixture("AgentHeartbeat.json");
+  const std::string fixture = heartbeatFixture("AgentHeartbeat.json");
   ASSERT_FALSE(fixture.empty()) << "tests/fixtures/contracts/AgentHeartbeat.json is missing - run tools/sync-fixtures.ps1";
 
   const mm::ErrorCounter errors[] = {{"uplink", 0}};
@@ -123,7 +142,7 @@ TEST(Heartbeat, TheSameInputMakesTheDotNetFixtureByteForByte) {
 // wrote the absent shape as a file of its own, so the expectation is now a whole fixture and
 // no test here cuts one.
 TEST(Heartbeat, AnAgentThatProposesNothingWritesTheOtherHeartbeatFixture) {
-  const std::string noWake = readFixture("AgentHeartbeatNoWake.json");
+  const std::string noWake = heartbeatFixture("AgentHeartbeatNoWake.json");
   ASSERT_FALSE(noWake.empty())
       << "tests/fixtures/contracts/AgentHeartbeatNoWake.json is missing - run tools/sync-fixtures.ps1";
 
@@ -136,7 +155,7 @@ TEST(Heartbeat, AnAgentThatProposesNothingWritesTheOtherHeartbeatFixture) {
   // And the two files are the one sample: the same heartbeat, with and without the two wake
   // fields. Held here so that a change to either in meshmaster.dk fails this test rather than
   // quietly leaving the two tests measuring two different agents.
-  const std::string withWake = readFixture("AgentHeartbeat.json");
+  const std::string withWake = heartbeatFixture("AgentHeartbeat.json");
   ASSERT_FALSE(withWake.empty());
   ASSERT_FALSE(noWake.empty());
   EXPECT_EQ(noWake.substr(0, noWake.size() - 1), withWake.substr(0, noWake.size() - 1))
@@ -191,7 +210,7 @@ std::array<mm::HeartbeatObserverSlot, 2> theFixturesSlots() {
 }
 
 TEST(Observer, TheSameInputMakesTheDotNetFixtureByteForByte) {
-  const std::string fixture = readFixture("AgentHeartbeatObserver.json");
+  const std::string fixture = heartbeatFixture("AgentHeartbeatObserver.json");
   ASSERT_FALSE(fixture.empty())
       << "tests/fixtures/contracts/AgentHeartbeatObserver.json is missing - run tools/sync-fixtures.ps1";
 
@@ -216,7 +235,7 @@ TEST(Observer, TheSameInputMakesTheDotNetFixtureByteForByte) {
   // appended, which is what the fixtures' own README says the nested pairs are. Held here so
   // that a change to either in meshmaster.dk fails this test rather than quietly leaving the
   // two tests measuring two different agents.
-  const std::string withWake = readFixture("AgentHeartbeat.json");
+  const std::string withWake = heartbeatFixture("AgentHeartbeat.json");
   ASSERT_FALSE(withWake.empty());
   EXPECT_EQ(withWake.substr(0, withWake.size() - 1), fixture.substr(0, withWake.size() - 1))
       << "AgentHeartbeatObserver.json is no longer AgentHeartbeat.json plus the observer";
@@ -235,7 +254,7 @@ TEST(Observer, TheSameInputMakesTheDotNetFixtureByteForByte) {
 // The one that matters for every exit node that is not an observer, which is all of them until
 // an owner types a preset: **no provider, no member, and the body does not move by a byte**.
 TEST(Observer, AnAgentWithNoObserverWritesTheHeartbeatItWroteBefore) {
-  const std::string noWake = readFixture("AgentHeartbeatNoWake.json");
+  const std::string noWake = heartbeatFixture("AgentHeartbeatNoWake.json");
   ASSERT_FALSE(noWake.empty());
 
   const mm::ErrorCounter errors[] = {{"uplink", 0}};
@@ -252,7 +271,7 @@ TEST(Observer, AnAgentWithNoObserverWritesTheHeartbeatItWroteBefore) {
 // observer file is with its own: the same sample, carrying the scope, whether the unscoped retry
 // is on, and the three counts of flooded transactions.
 TEST(Flood, TheSameInputMakesTheDotNetFixtureByteForByte) {
-  const std::string fixture = readFixture("AgentHeartbeatFlood.json");
+  const std::string fixture = heartbeatFixture("AgentHeartbeatFlood.json");
   ASSERT_FALSE(fixture.empty())
       << "tests/fixtures/contracts/AgentHeartbeatFlood.json is missing - run tools/sync-fixtures.ps1";
 
@@ -275,7 +294,7 @@ TEST(Flood, TheSameInputMakesTheDotNetFixtureByteForByte) {
 
   // The same sample, and the object on its own is a file of its own which the heartbeat holds
   // verbatim (tests/fixtures/contracts/README.md).
-  const std::string withWake = readFixture("AgentHeartbeat.json");
+  const std::string withWake = heartbeatFixture("AgentHeartbeat.json");
   ASSERT_FALSE(withWake.empty());
   EXPECT_EQ(withWake.substr(0, withWake.size() - 1), fixture.substr(0, withWake.size() - 1))
       << "AgentHeartbeatFlood.json is no longer AgentHeartbeat.json plus the flood object";
@@ -287,7 +306,7 @@ TEST(Flood, TheSameInputMakesTheDotNetFixtureByteForByte) {
 // The one that matters for every exit node built before the field existed: **no scope reported,
 // no member, and the body does not move by a byte**.
 TEST(Flood, AnAgentThatSaysNothingAboutScopeWritesTheHeartbeatItWroteBefore) {
-  const std::string noWake = readFixture("AgentHeartbeatNoWake.json");
+  const std::string noWake = heartbeatFixture("AgentHeartbeatNoWake.json");
   ASSERT_FALSE(noWake.empty());
 
   const mm::ErrorCounter errors[] = {{"uplink", 0}};
@@ -295,7 +314,10 @@ TEST(Flood, AnAgentThatSaysNothingAboutScopeWritesTheHeartbeatItWroteBefore) {
   EXPECT_EQ(nullptr, hb.flood) << "the default is to carry no flood object";
   const std::string json = heartbeatJson(hb);
   EXPECT_EQ(noWake, json);
-  EXPECT_EQ(std::string::npos, json.find("flood"));
+  // The member, not the word: since task p1.29-86 the job types advertise `route.flood`, so the
+  // six letters are in every heartbeat this firmware writes and the object's key is what says
+  // whether a flood record went out.
+  EXPECT_EQ(std::string::npos, json.find("\"flood\":"));
 }
 
 // `scope` is the one optional member: null is *the companion's own*, which on the wire is the
@@ -394,7 +416,7 @@ TEST(Observer, ABrokersReasonIsEscapedAndNeverBreaksTheBody) {
 // the two state words that file carries, so that a state renamed on this board without a word
 // to meshmaster.dk fails here rather than on a page.
 TEST(Observer, TheFixturesStateWordsAreTheOnesThisFirmwareWrites) {
-  const std::string fixture = readFixture("AgentHeartbeatObserver.json");
+  const std::string fixture = heartbeatFixture("AgentHeartbeatObserver.json");
   ASSERT_FALSE(fixture.empty());
   for (const char* state : {"connected", "backing-off"}) {
     EXPECT_NE(std::string::npos, fixture.find(std::string("\"state\":\"") + state + "\""))
@@ -464,7 +486,7 @@ TEST(Heartbeat, TheFirmwareStringIsTheTwoFieldsTheHeartbeatSends) {
 // fixture with that one word changed is what it sends; nothing else of the body moves with the
 // word. Anchored on the fixture, as the two tests above are.
 TEST(Heartbeat, AConsumerThatSaysNativeWritesTheFixtureWithThatOneWordChanged) {
-  const std::string fixture = readFixture("AgentHeartbeat.json");
+  const std::string fixture = heartbeatFixture("AgentHeartbeat.json");
   ASSERT_FALSE(fixture.empty());
   const std::string theirs = "\"transport\":\"onboard\"";
   const size_t at = fixture.find(theirs);
@@ -633,7 +655,7 @@ TEST(Observations, ANameFromAStrangerIsEscapedAndNeverBreaksTheBody) {
 // The member's own line: the table word, and the ask in hand with the newest step of its
 // journal.
 TEST(Update, TheSameInputMakesTheDotNetFixtureByteForByte) {
-  const std::string fixture = readFixture("AgentHeartbeatUpdate.json");
+  const std::string fixture = heartbeatFixture("AgentHeartbeatUpdate.json");
   ASSERT_FALSE(fixture.empty())
       << "tests/fixtures/contracts/AgentHeartbeatUpdate.json is missing - run tools/sync-fixtures.ps1";
   const std::string member = readFixture("HeartbeatUpdate.json");
@@ -658,7 +680,7 @@ TEST(Update, TheSameInputMakesTheDotNetFixtureByteForByte) {
   // And the two files are one sample, as the observer's pair are: the update file is
   // AgentHeartbeat.json with the member appended, and the member on its own is a file of its own
   // that the heartbeat holds verbatim.
-  const std::string withWake = readFixture("AgentHeartbeat.json");
+  const std::string withWake = heartbeatFixture("AgentHeartbeat.json");
   ASSERT_FALSE(withWake.empty());
   EXPECT_EQ(withWake.substr(0, withWake.size() - 1), fixture.substr(0, withWake.size() - 1))
       << "AgentHeartbeatUpdate.json is no longer AgentHeartbeat.json plus the update";
@@ -669,7 +691,7 @@ TEST(Update, TheSameInputMakesTheDotNetFixtureByteForByte) {
 // and this firmware built with no release key: **no provider, no member, and the body does not
 // move by a byte**.
 TEST(Update, AnAgentWithNoUpdateWritesTheHeartbeatItWroteBefore) {
-  const std::string noWake = readFixture("AgentHeartbeatNoWake.json");
+  const std::string noWake = heartbeatFixture("AgentHeartbeatNoWake.json");
   ASSERT_FALSE(noWake.empty());
   const mm::ErrorCounter errors[] = {{"uplink", 0}};
   const mm::Heartbeat hb = theFixturesSample(errors, 1);
@@ -1049,7 +1071,7 @@ class TheLargestReport : public mm::SettingsKeys {
 
 // The member's own line: the revision of what this board would report, and the ask in hand.
 TEST(Settings, TheSameInputMakesTheDotNetFixtureByteForByte) {
-  const std::string fixture = readFixture("AgentHeartbeatSettings.json");
+  const std::string fixture = heartbeatFixture("AgentHeartbeatSettings.json");
   ASSERT_FALSE(fixture.empty())
       << "tests/fixtures/contracts/AgentHeartbeatSettings.json is missing - run tools/sync-fixtures.ps1";
   const std::string member = readFixture("HeartbeatSettings.json");
@@ -1073,7 +1095,7 @@ TEST(Settings, TheSameInputMakesTheDotNetFixtureByteForByte) {
   // The two files are one sample, as the update's pair are: the settings file is
   // AgentHeartbeat.json with the member appended, and the member on its own is a file of its own
   // that the heartbeat holds verbatim.
-  const std::string withWake = readFixture("AgentHeartbeat.json");
+  const std::string withWake = heartbeatFixture("AgentHeartbeat.json");
   ASSERT_FALSE(withWake.empty());
   EXPECT_EQ(withWake.substr(0, withWake.size() - 1), fixture.substr(0, withWake.size() - 1))
       << "AgentHeartbeatSettings.json is no longer AgentHeartbeat.json plus the settings";
@@ -1085,7 +1107,7 @@ TEST(Settings, TheSameInputMakesTheDotNetFixtureByteForByte) {
 // also what makes a board safe from being asked at all: the server never asks one that writes no
 // member.
 TEST(Settings, AnAgentWithNoSettingsWritesTheHeartbeatItWroteBefore) {
-  const std::string noWake = readFixture("AgentHeartbeatNoWake.json");
+  const std::string noWake = heartbeatFixture("AgentHeartbeatNoWake.json");
   ASSERT_FALSE(noWake.empty());
   const mm::ErrorCounter errors[] = {{"uplink", 0}};
   const mm::Heartbeat hb = theFixturesSample(errors, 1);

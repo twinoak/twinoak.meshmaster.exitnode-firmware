@@ -36,9 +36,9 @@
 //         link up and a time off the network - and to ten minutes while it is not, reset by the
 //         first answer
 //
-// `jobTypes` is the thirteen types JobRunner has a handler for - every type of API §3 since
-// task 05 - less any the mesh says it cannot carry (IMesh::supports, task p1.6-23; the Heltec's
-// mesh carries all thirteen), and then the types of the extension the board set, if any
+// `jobTypes` is the fourteen types JobRunner has a handler for - every type of API §3 since
+// task p1.29-86 - less any the mesh says it cannot carry (IMesh::supports, task p1.6-23; the
+// Heltec's mesh carries all fourteen), and then the types of the extension the board set, if any
 // (IJobExtension.h); routing sends nothing else, because it requires the type advertised.
 //
 // Host-portable since task p1.5-15: the server, the platform and the mesh are the three seams
@@ -771,7 +771,7 @@ class AgentLoop {
   ObservationRing ring_;
   Counters counters_;
   const char* publicKey_ = nullptr;
-  // The heartbeat's `jobTypes`: the thirteen the mesh carries (IMesh::supports), then the
+  // The heartbeat's `jobTypes`: the fourteen the mesh carries (IMesh::supports), then the
   // extension's (IJobExtension.h).
   const char* jobTypes_[kJobTypeCount + kMaxExtensionTypes] = {};
 

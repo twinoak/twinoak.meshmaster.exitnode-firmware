@@ -27,6 +27,7 @@
 #include <agent/ConfigApply.h>
 #include <agent/ConfigRead.h>
 #include <agent/Credentials.h>
+#include <agent/FloodScope.h>
 #include <agent/ReplyCodec.h>
 
 namespace mm {
@@ -36,12 +37,16 @@ namespace mm {
 enum class Outcome : uint8_t { Ok, Failed, Unreachable, Unauthorized, Unsupported, Timeout };
 const char* outcomeName(Outcome o);
 
-// The thirteen types this firmware has a handler for - every type of API §3 - in the order
+// The fourteen types this firmware has a handler for - every type of API §3 - in the order
 // JobTypes.All lists them: the four reads of task 03, the three of task 04 that carry a password
-// (discover, acl.set, config.read), and since task 05 the six that change a repeater
-// (config.apply, cli, advert.request, clock.sync, password.set, reboot). The heartbeat sends
-// exactly this list, and routing sends nothing else (task p3-53).
-constexpr int kJobTypeCount = 13;
+// (discover, acl.set, config.read), since task 05 the six that change a repeater
+// (config.apply, cli, advert.request, clock.sync, password.set, reboot), and since task p1.29-86
+// `route.flood` - **one** flooded login and nothing else on the air, which is what a route survey
+// asks for and which no other type does (meshmaster.dk's task p4.58-282). The heartbeat sends
+// exactly this list, and routing sends nothing else (task p3-53): the server asks for a
+// `route.flood` only from an exit node that lists it, so a board on an older release is never
+// asked to do something it would do differently.
+constexpr int kJobTypeCount = 14;
 extern const char* const kJobTypes[kJobTypeCount];
 bool isKnownJobType(const char* type);
 
@@ -106,8 +111,8 @@ struct ClaimedJob {
 
   // The payload, for the types whose payload says something: a config.read's `keys` (none
   // means the default list), an acl.set's `publicKey` and `level`, a config.apply's plan, a
-  // cli's `command`, an advert.request's `flood`, a status's `version` and a password.set's
-  // `field`.
+  // cli's `command`, an advert.request's `flood`, a status's `version`, a password.set's
+  // `field` and a route.flood's `scope`.
   bool hasConfigKeys = false;
   int configKeyCount = 0;
   char configKeys[kMaxConfigKeys][kMaxConfigKeyLen + 1] = {};
@@ -132,6 +137,15 @@ struct ClaimedJob {
   // built before that task. The name is the history; the meaning is readsOwnerInfo().
   bool statusVersion = true;
   PasswordField passwordField = PasswordField::None;
+
+  // RouteFloodPayload.Scope (task p1.29-86): the region **this one flood** goes out in, or
+  // nothing at all for the exit node's own scope as it is set. A region's name as
+  // `flood.scope` may carry one; `*` is never one here, and neither is a name no region has -
+  // both arrive as a name all the same and both are `unsupported` at the mesh
+  // (IMesh::scopeTheNextFloodAs), with nothing sent, rather than quietly read as *absent* and
+  // flooded in this board's own scope. The name is kept as the claim wrote it.
+  bool hasFloodScope = false;
+  char floodScope[kFloodScopeNameCap + 1] = {0};
 
   // What reachability knows for this (agent, repeater): the hops to set as the contact's
   // out-path before sending. Absent while nothing has been learned, and then the mesh floods.

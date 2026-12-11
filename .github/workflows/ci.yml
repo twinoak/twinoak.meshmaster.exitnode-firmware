@@ -1,7 +1,8 @@
 # Every pull request and every push to master, once per commit.
 #
 #   build (per board)   pio run -e <board> for every board of the matrix, and the .bin as an
-#                       artifact. heltec_v3 and heltec_v4 since task p1-06. Then -t mergebin and
+#                       artifact. heltec_v3 and heltec_v4 since task p1-06, thinknode_m7 since
+#                       task p1.28-81. Then -t mergebin and
 #                       tools/check-partitions.py against the merged image: the partition table
 #                       the environment names is the framework default's with NVS above the
 #                       application, and the image ends before NVS begins (task p1.2-11), with the
@@ -15,9 +16,11 @@
 #                       committed sdkconfig.defaults (Arduino as a component), so the step after
 #                       it is tools/check-sdkconfig.py: that file is the Arduino core's own
 #                       configuration but for the TLS keys it lists, and the generated
-#                       sdkconfig.<board> of the build carries them. The cache key names the
-#                       file too, because the ESP-IDF's python environment and tools are keyed
-#                       by it as much as by platformio.ini
+#                       sdkconfig.<board> of the build carries them - and, for a board that
+#                       needs one ESP-IDF key of its own, that its own sdkconfig.<board>.defaults
+#                       holds no key but the ones the script gives a reason (task p1.28-81). The
+#                       cache key names the files too, because the ESP-IDF's python environment
+#                       and tools are keyed by them as much as by platformio.ini
 #   native tests        pio test -e native (the host tests: no board, no radio), which since task
 #                       p1.5-16 compiles lib/agent-core whole - the job runner and the agent loop
 #                       among it - and whose test/test_library holds the library's boundary.
@@ -104,8 +107,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # One line per board. release.yml builds the same list.
-        env: [heltec_v3, heltec_v4]
+        # One line per board. release.yml builds the same list. thinknode_m7 since task
+        # p1.28-81; the checks `master` requires stay the two they are (that task's README).
+        env: [heltec_v3, heltec_v4, thinknode_m7]
     steps:
       - uses: actions/checkout@v4
 
@@ -127,7 +131,7 @@ jobs:
           path: |
             ~/.platformio
             ~/.cache/pip
-          key: pio-${{ runner.os }}-${{ env.PIO_VERSION }}-${{ hashFiles('platformio.ini', 'sdkconfig.defaults') }}
+          key: pio-${{ runner.os }}-${{ env.PIO_VERSION }}-${{ hashFiles('platformio.ini', 'sdkconfig.defaults', 'sdkconfig.*.defaults') }}
           restore-keys: |
             pio-${{ runner.os }}-${{ env.PIO_VERSION }}-
 

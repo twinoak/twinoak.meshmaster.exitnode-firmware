@@ -106,6 +106,9 @@ void Console::help() {
   io_->println("  discover.scopes     the repeaters heard at zero hops, and a cycle of the scope sweep now (the report goes to the brokers)");
   io_->println("keys:");
   for (const KeyDef& k : kKeys) {
+    // A key this board does not have is not listed (task p1.28-81): on a board with no panel
+    // there is no `display.timeout` here, in `get`, or in the report to meshmaster.dk.
+    if (!keyOnThisBoard(k)) continue;
     io_->printf("  %-18s %s\r\n", k.name, k.help);
   }
   io_->println("  wifi.pwd           another name for wifi.pass; set timezone and set bridge.source are answered, not stored");
@@ -121,6 +124,7 @@ void Console::getAll() {
   char stored[kMaxValueLen + 1];
   char out[kMaxValueLen + 48];
   for (const KeyDef& k : kKeys) {
+    if (!keyOnThisBoard(k)) continue;  // task p1.28-81, as in `help` above
     settings_->get(k, stored, sizeof stored);
     describeValue(k, stored, out, sizeof out);
     io_->printf("%s\r\n", out);

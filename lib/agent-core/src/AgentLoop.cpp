@@ -211,12 +211,12 @@ void AgentLoop::buildHeartbeat(Heartbeat& hb) {
   hb.companionFirmware = publicKey_ == nullptr ? nullptr : identity_->companionFirmware;
   hb.hasRadio = publicKey_ != nullptr;
   if (hb.hasRadio) hb.radio = identity_->radio;
-  // The thirteen this firmware has a handler for - every type of API §3 since task 05 - less
-  // any the mesh says it cannot carry (IMesh::supports, task p1.6-23: a link that cannot carry a
-  // trace), and after them the types of the extension the board compiled in, if any
+  // The fourteen this firmware has a handler for - every type of API §3 since task p1.29-86 -
+  // less any the mesh says it cannot carry (IMesh::supports, task p1.6-23: a link that cannot
+  // carry a trace), and after them the types of the extension the board compiled in, if any
   // (IJobExtension.h): routing requires the type advertised, so this list is what the server may
-  // send and nothing else (task p3-53). The Heltec's mesh carries all thirteen and it sets no
-  // extension, so it sends the thirteen.
+  // send and nothing else (task p3-53). The Heltec's mesh carries all fourteen and it sets no
+  // extension, so it sends the fourteen.
   int count = 0;
   for (int i = 0; i < kJobTypeCount; i++) {
     if (mesh_->supports(kJobTypes[i])) jobTypes_[count++] = kJobTypes[i];

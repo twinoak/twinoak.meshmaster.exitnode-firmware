@@ -147,6 +147,34 @@ TableReading readTable(TableFlash& flash, const unsigned char* oneSlotTable) {
   return r;
 }
 
+MapReading theDriverAgreesWithTheMap(TableFlash& flash) {
+  MapReading r;
+  unsigned char driver[kChunk];
+  unsigned char map[kChunk];
+
+  for (size_t at = 0; at < kTableSectorLen; at += kChunk) {
+    // The map first: a platform that has no second way says so here and the sector is not read a
+    // second time for nothing.
+    if (!flash.readThroughTheMap(at, map, kChunk)) return r;
+    if (!flash.read(at, driver, kChunk)) return r;
+    for (size_t i = 0; i < kChunk; i++) {
+      if (driver[i] == map[i]) continue;
+      r.how = MapAgreement::Differs;
+      r.at = at + i;
+      r.fromDriver = driver[i];
+      r.fromMap = map[i];
+      std::snprintf(r.line, sizeof r.line,
+                    "flash: the driver and the memory map read the table's sector differently, first at byte "
+                    "0x%03X (driver 0x%02X, map 0x%02X): nothing this board is told can be kept",
+                    static_cast<unsigned>(r.at), static_cast<unsigned>(r.fromDriver), static_cast<unsigned>(r.fromMap));
+      return r;
+    }
+  }
+
+  r.how = MapAgreement::Agrees;
+  return r;
+}
+
 AddSlotResult addSecondSlot(TableFlash& flash, const unsigned char* oneSlotTable, const unsigned char* twoSlotTable) {
   AddSlotResult out;
   const TableReading before = readTable(flash, oneSlotTable);

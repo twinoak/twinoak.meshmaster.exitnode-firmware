@@ -1,7 +1,8 @@
 # MeshMaster exit-node firmware — an exit node that is one board
 
 An exit node that is one board. A Heltec V3 (ESP32-S3, SX1262, WiFi, an OLED)
-on USB power at a window joins WiFi, registers with
+on USB power at a window — or a Heltec V4, or an Elecrow ThinkNode M7
+(ESP32-S3, LR1110, WiFi, Ethernet with PoE, no display) — joins WiFi, registers with
 [meshmaster.dk](https://github.com/twinoak/meshmaster.dk), heartbeats, reports
 the adverts it hears, and runs the jobs the server hands it — status,
 telemetry, neighbours, trace, then logins and the writes — with no Raspberry Pi
@@ -32,8 +33,16 @@ downloads itself on the first build.
 ```bash
 pio run -e heltec_v3     # the first board
 pio run -e heltec_v4     # the second: same firmware, MeshCore's V4 variant
+pio run -e thinknode_m7  # the third: the Elecrow ThinkNode M7, MeshCore's M7 variant
 pio test -e native       # the tests that need no board
 ```
+
+**Three boards, one firmware.** Every environment is MeshCore's own variant
+block at the pin, copied and composed with `[esp32_base]`, and nothing in
+`src/` knows which board it is on except by name: `MESHMASTER_BOARD` is what
+`status` prints, what the heartbeat reports and what chooses the board's profile
+(`src/observer/Board.h` — how many broker slots its heap will open, whether the
+TLS buffers go to PSRAM, and whether it has a display panel at all).
 
 **The ESP-IDF is compiled from source**, since pile 1.9 (`platformio.ini`:
 `framework = arduino, espidf`, *Arduino as an ESP-IDF component*). The Arduino
@@ -60,13 +69,47 @@ project checksum hashes it), so a `pio test -e native` in the container below
 with CI's PlatformIO after a host build with another one throws the compiled
 ESP-IDF away — run the container first, or pin the same version in both.
 
-The V4's board definition is the one thing of MeshCore's that is copied into
-this repository — PlatformIO reads `boards_dir` before it clones a dependency,
-so `board = heltec_v4` cannot name a file inside one
+Two board definitions of MeshCore's are copied into this repository — the V4's
+and the ThinkNode M7's — because PlatformIO reads `boards_dir` before it clones
+a dependency, so `board = heltec_v4` cannot name a file inside one
 ([`boards/README.md`](boards/README.md)). A V4 out of the box transmits at
 **10 dBm**, not the V3's 22: its external PA is on for every transmission and
 upstream's own note says 10 at the chip is 22 dBm at the socket. The range
-`radio.tx` accepts is the same on both.
+`radio.tx` accepts is the same on all three, and the M7's 22 is upstream's for
+that variant.
+
+**The M7 differs in three ways a reader will meet.** Its radio is an **LR1110**
+and not an SX1262, which is MeshCore's wrapper's business and not this
+firmware's — nothing of `src/` names a radio chip. It has **no display**: no
+panel code is in its image, `status` says `oled none`, and `display.timeout` is
+not a key on it at all (`get`, `help` and the report to meshmaster.dk leave it
+out and a `set` of it is refused in a sentence). And its PSRAM module is
+**octal** where the one ESP-IDF configuration every board is built under says
+quad, so it reads a second defaults file after that one —
+[`sdkconfig.thinknode_m7.defaults`](sdkconfig.thinknode_m7.defaults), every key
+held with its reason by `tools/check-sdkconfig.py`.
+
+**That file is the core's own octal build, whole.** The Arduino core is shipped
+built twice for this chip, once for a quad PSRAM module and once for an octal
+one, and everything the two configurations differ on is a key the module
+decides: the mode, and **starting the PSRAM at boot rather than afterwards**.
+Octal PSRAM is sampled at both clock edges, so the ESP-IDF runs the clock the
+flash and the PSRAM share at twice the speed and halves the flash's divider to
+keep the flash where it was — and a board that starts its PSRAM *after* the
+flash driver has read that divider is left with a driver clocking the flash at
+twice its rate, handing back bytes that are not on it with no error at all,
+while the code keeps running because the processor reads through the cache on
+the other port. That is a board that boots, talks, hears the radio and can keep
+**nothing**: no settings, no token, no identity, no file system. 0.7.11's image
+for the M7 was one, which is why `tools/check-sdkconfig.py` now reads both of
+the core's builds on every board build and refuses any key of that list this
+board neither follows nor excuses with a reason — a second one cannot go
+missing quietly. The firmware also reads its own partition table twice at
+boot, once through the driver and once through the memory map, and says so when
+the two disagree ([`docs/console.md`](docs/console.md), *the `!!` lines*).
+
+**Nobody releasing this firmware has run it on an M7**; its release notes say
+so until a console log comes back from somebody who has.
 
 On Windows `pio test -e native` needs a C++ compiler the machine usually has
 only inside a container;
@@ -76,7 +119,7 @@ runners — *Where CI runs*, below, says where every workflow runs, why it is no
 at home, and what it would take to move it there.
 
 Those tests are not units alone. Since pile 1.5 they run **the whole agent** —
-the loop, the runner, every one of the thirteen job types, the login sequence,
+the loop, the runner, every one of the fourteen job types, the login sequence,
 the ACL restore, the airtime gate, the offline buffer, the backoff — against a
 scripted repeater, a scripted server and a clock that only moves when a test
 says so, with nothing sleeping and no board in the room:
@@ -153,7 +196,7 @@ kB for the seams, the two new uplink calls and the one-wake mode.
 `tasks/phase-1.5/reports/` has it task by task and symbol by symbol.
 
 What is new is where the agent *lives* and how much of it can be tested without
-a board — the host suite now runs the loop, the runner and all thirteen job
+a board — the host suite now runs the loop, the runner and all fourteen job
 types end to end against a scripted repeater, a scripted server and a clock
 that only moves when a test says so ([`docs/host.md`](docs/host.md)) — and that
 the loop has a second way to be driven, `wake(intent, budget)`, for a device
@@ -209,6 +252,35 @@ board that has been flashed once by either line above:
 ```bash
 esptool.py --chip esp32s3 --port COM5 --baud 921600 write_flash 0x10000 firmware.bin
 ```
+
+**A ThinkNode M7's first install.** The file is
+`meshmaster-agent-thinknode_m7-vX.Y.Z-merged.bin`, flashed exactly as a Heltec's
+merged image is: the web flasher at <https://meshcore.io>, **Custom firmware**,
+that file — or over USB with
+
+```bash
+esptool.py --chip esp32s3 --port COM7 --baud 921600 write_flash 0x0 meshmaster-agent-thinknode_m7-vX.Y.Z-merged.bin
+```
+
+`0x0` because it is the merged image, and `--baud 921600` because that is the
+speed [`boards/thinknode_m7.json`](boards/thinknode_m7.json) names. The board has
+8 MB of flash and takes the V3's partition table, so `app0` is at `0x10000` and
+the plain `.bin` upgrades it there like any other board's.
+
+Three things are **not** like a Heltec. **There is no panel**, so nothing is
+watched on the board itself: the serial console is the only thing it shows you
+(`status`' `log` line ends `oled none`, and `display.timeout` is not one of its
+keys). **Its Ethernet port is the link it prefers**, so a first install needs
+only its token typed — *Provisioning it*, below. And **which socket the console
+comes out of has not been read off a board**: the M7 has one USB-C socket, its
+USB identity is the ESP32-S3's own (`0x303A:0x1001`), that is the socket the
+flasher and `esptool` use, and this image builds `Serial` as **UART0** rather
+than as the USB CDC port — so whether the banner and the `>` prompt appear on
+that same socket at 115 200 baud is the **first question on the sheet**
+([`docs/field.md` §11](docs/field.md#11-a-thinknode-m7-from-the-box)), and not
+something this repository can answer yet. **Nobody who releases this firmware
+has run an M7**; the release's notes say so, and the sheet is what takes that
+line away again.
 
 A release publishes, per board, a **merged** image (bootloader + partition table
 + application, flashed at `0x0`) and the **application** image alone beside it,
@@ -305,7 +377,15 @@ posted yet, and the reboot log `reboots` prints
 
 Over the USB serial console — 115 200 baud, one command per line, a `>` prompt,
 [`docs/console.md`](docs/console.md) for every command and key — not over a
-captive portal. The token comes from the exit node's registration page on
+captive portal.
+
+**A board on a cable needs one thing typed: its token.** A ThinkNode M7 plugged
+into its Ethernet port takes an address by DHCP and uses the cable whenever it
+can, so `set wifi.ssid` and `set wifi.pass` are worth typing only as a fallback
+for when the cable cannot carry — and there is no key for the cable at all: no
+address, no name server, no preference. `status`' `cable` and `link` lines say
+what the port has and which link carries
+([`docs/console.md`](docs/console.md)). The token comes from the exit node's registration page on
 meshmaster.dk (`/exit-nodes/new`) and is kept in NVS; the server is
 `https://meshmaster.dk` unless `meshmaster.url` says otherwise (a staging
 installation, a test stack behind a certificate the board can verify). A board
@@ -319,7 +399,7 @@ identity  7f3a9c02e1b44d9a0f6c2b7d8e9a1c3f5d7b9e0a2c4e6f8a0b1c2d3e4f5a6b7c
 radio     869.618 MHz, bw 62.5 kHz, sf 8, cr 8, tx 22 dBm; companion role, no repeat; receiver reset every 4 s
 frames    rx 3 (advert 2, grp-txt 1, txt 0, ack 0, path 0, trace 0, other 0), tx 0, noise floor -112 dBm, frame log off
 wifi      off, wifi.ssid is unset, mac 34:85:18:1a:2b:3c, name meshmaster-2b3c
-time      no time (sntp not started, no wifi)
+time      no time (sntp not started, no link)
 server    not configured (meshmaster.token unset)
 flood     scope dk, answered scoped 0 / unscoped 0 / none 0 since boot; the second flood of a transaction goes unscoped
 observer  off: no slot configured (set mqtt1.preset ...); slot 1 none (preset is none); 3 frame(s) heard while off
@@ -474,6 +554,11 @@ scope is set here and nowhere else (meshmaster.dk's D-47).
 
 ## What the display says
 
+**On a board that has one.** The ThinkNode M7 has no panel, nothing of one is
+built into its image, `status`' last line reads `oled none` and
+`display.timeout` is not one of its keys — everything in this section is a
+Heltec's.
+
 The OLED **stays on**. Four lines, written for the window a board is mounted in,
 redrawn once a second:
 
@@ -513,7 +598,7 @@ and has nothing to do with either.
 A provisioned board is an ordinary exit node with an extra word. Within one
 poll interval of the first heartbeat, `/exit-nodes` shows the row **online**,
 and where another exit node's transport column says `serial` or `tcp` this one
-says **onboard · Heltec V3** (or **Heltec V4**) — the transport and the `board`
+says **onboard · Heltec V3** (or **Heltec V4**, or **ThinkNode M7**) — the transport and the `board`
 its heartbeat reported ([UI §6](https://github.com/twinoak/meshmaster.dk/blob/master/spec/UI.md#6-exit-nodes)).
 
 Its page, `/exit-nodes/{id}`, is filled in from the heartbeat and from nothing
@@ -535,10 +620,12 @@ else:
   from the board and not from the registration form. A radio that differs from
   the `network.radio` setting raises the page's warning, which is the point of
   reporting it.
-- **Job types** all thirteen of API §3 — the four reads, `discover`, `acl.set`
-  and `config.read`, and the six that change a repeater: `config.apply`, `cli`,
-  `advert.request`, `clock.sync`, `password.set`, `reboot` — and **queue
-  depth** 0. Routing requires the type advertised, so the server sends these
+- **Job types** all fourteen of API §3 — the four reads, `discover`, `acl.set`
+  and `config.read`, the six that change a repeater: `config.apply`, `cli`,
+  `advert.request`, `clock.sync`, `password.set`, `reboot`, and `route.flood`,
+  which is one flooded login and nothing else on the air so that a route survey
+  can read which way a flood reaches a repeater — and **queue depth** 0.
+  Routing requires the type advertised, so the server sends these
   and nothing else; a job of any other type is answered `unsupported` at no
   transaction. Every admin job carries the repeater's admin password in the
   claim, and a `password.set` the new one beside it; each lives in one fixed
@@ -553,11 +640,13 @@ else:
   terminator sent even when the sequence dies (`lib/agent-core/include/agent/ConfigApply.h`).
 - **Error counters** `overheard` (frames of the mesh's own chat this board
   discarded unread — a large number is a busy public channel, not a fault),
-  `wifiReconnects`, `httpFailures`, `observationsDropped` (adverts the RAM
-  ring had to drop because the server or WiFi was away), `resultsDropped` (the
-  same for job results) and `reboots` (restarts this firmware asked for
-  itself, because the server had been unreachable against a live WiFi link for
-  an hour and a half). `errors` on the console prints all six with the
+  `wifiReconnects` (the name on the wire, and since task p1.28-82 the count of
+  connections of **any** kind of link — a cable that came up, a WiFi network
+  that was joined, a change from one to the other), `httpFailures`,
+  `observationsDropped` (adverts the RAM ring had to drop because the server or
+  the link was away), `resultsDropped` (the same for job results) and `reboots`
+  (restarts this firmware asked for itself, because the server had been
+  unreachable against a live link for an hour and a half). `errors` on the console prints all six with the
   counters that never leave the board beside them, and `reboots` says why each
   restart happened.
 
@@ -705,9 +794,11 @@ that boots to an exit node that stays up, run unattended by
 
 ## What a session can and cannot check
 
-A session can **build**, run the **native** tests, and read the MeshCore source
-it builds against (on disk under `.pio/libdeps/<env>/MeshCore` after a build).
-It cannot flash a board or hear a radio. Every task therefore ends with a *Not
+A session can **build** (all three boards), run the **native** tests, and read
+the MeshCore source it builds against (on disk under `.pio/libdeps/<env>/MeshCore`
+after a build). It cannot flash a board or hear a radio — and for the ThinkNode
+M7 nobody involved has one at all, so everything that board does on the air, on
+its LEDs and on its console is still unread. Every task therefore ends with a *Not
 verified here* list that is Thomas's to walk with the board on the bench, and
 the firmware prints enough on its serial console that the walk is a matter of
 reading.
@@ -753,11 +844,14 @@ reading.
   native test walks `src/` and `lib/` and fails when one of those calls is
   anywhere but the file named for it — in another of the three included — and
   when any file but that one defines `verifyRollbackLater()`
-  (`test/test_flash_writes`).
+  (`test/test_flash_writes`). The same rail holds the one *reading* call that
+  picks a raw address rather than a partition: the firmware maps the table's
+  sector into memory once at boot to hold the flash driver's bytes against the
+  map's, and the file that picks that page is the file that picks the sector.
 - **A new firmware is kept only when it has reached the server.** An image
   switched to runs **on trial** for ten minutes from its boot, and it is kept
   only when all three of these have been seen in that one boot: the mesh
-  started, the WiFi joined with the clock set off the network, and a heartbeat
+  started, the link up with the clock set off the network, and a heartbeat
   answered `2xx`. Then, and at no moment before, it is marked valid. Ten
   minutes without them — or a crash, the watchdog or a power cut during
   them — and the old image runs again without anybody's help: the bootloader
@@ -768,7 +862,7 @@ reading.
   (`src/platform/BootChoice.cpp`), so the three conditions and nothing else
   decide. What happened is written down — the
   versions either side, the time, and a journal of every step — and survives
-  both restarts, so `update` can say *committed* or *rolled back: no wifi*
+  both restarts, so `update` can say *committed* or *rolled back: no link*
   afterwards (`src/update/Trial.h`, `test/test_trial`).
 - **An update is started by a person, on the server or at the console, and by
   nothing else.** A release existing starts nothing, and neither does a schedule
@@ -789,9 +883,9 @@ reading.
   ran out while it waited is not put on the air at all. Every bound has a
   native test (`test/test_buffers`), and so has every answer the server can
   give and the wait it earns (`test/test_server_policy`): a 503 that carries
-  `Retry-After` is believed to the second, and once WiFi is up and the clock
-  came off the network the backoff stops doubling at **two minutes**, because
-  then the only thing not answering is the server.
+  `Retry-After` is believed to the second, and once the link is up and the
+  clock came off the network the backoff stops doubling at **two minutes**,
+  because then the only thing not answering is the server.
 - **No function of ours puts more than 1 024 bytes on the stack, and the board
   says how much of the loop task's is left.** Everything `setup()` and `loop()`
   do runs on one FreeRTOS task — the console's command, the mesh, the agent's
@@ -808,13 +902,14 @@ reading.
   say the least that was ever free, so the next one of these is read off a window
   rather than off a panic (`src/platform/LoopStack.h`, `test/test_loop_stack`).
 - **A board's address on the network is the chip's, and its name is its own.**
-  Nothing under `src/` or `lib/` sets a MAC: the station's address is the one
-  burnt into the chip's eFuse, which is why it survives a reflash, an
-  `erase confirm` and an update, and why a reservation in a router can be made
-  by it. A native test walks both trees for every call that would choose one
-  instead — `esp_base_mac_addr_set`, `esp_iface_mac_addr_set`,
-  `esp_wifi_set_mac`, `esp_netif_set_mac`, `ETH_CMD_S_MAC_ADDR`,
-  `setMacAddress` — and fails on any of them, planted files and all. The *name*
+  Nothing under `src/` or `lib/` sets a MAC: an interface's address is the one
+  burnt into the chip's eFuse — the station's as it stands, and the Ethernet
+  port's derived from it by the ESP-IDF — which is why both survive a reflash, an
+  `erase confirm` and an update, and why a reservation in a router can be made by
+  either. A native test walks both trees for every call **and field** that would
+  choose one instead — the ESP-IDF's five, the Arduino core's wrapper, and the
+  two the CH390 Ethernet library offers — and fails on any of them, planted files
+  and all. The *name*
   is the half a firmware may choose, and each board announces one of its own:
   `meshmaster-` and the last four hex digits of that address, handed over before
   the first `WiFi.mode(WIFI_STA)`, which at the pinned Arduino core is the one
@@ -859,3 +954,26 @@ MIT — [`LICENSE`](LICENSE), the one GitHub wrote when the repository was creat
 (holder: *twinoak*; twinoak/meshmaster.dk's says *Thomas Eg*, and both are the
 same person's). MeshCore is MIT too and is a dependency, not a fork: nothing of
 its tree is vendored here.
+
+**One image links a copyleft library.** The `thinknode_m7` image — and no other —
+links `liamcottle/ESP32-CH390` at commit `47b401f1`, the driver for that board's
+CH390 Ethernet chip and the one MeshCore's own ThinkNode M7 build uses. It is
+**LGPL-3.0-or-later** (its `README.md`, `LICENSE` and `NOTICE` at that commit; it
+is a port of Espressif's Apache-2.0 `esp-eth-drivers/ch390`, relicensed by its
+author, and Apache-2.0 permits that). The pin is one line in `platformio.ini`'s
+`[libs].ethernet` and is taken by `[env:thinknode_m7]` alone; no source of this
+repository is derived from it and no other board's image contains it.
+
+What the LGPL asks of somebody who hands that image to another person is that
+they can replace the library in it. **This repository and its build are that**:
+`platformio.ini` names the library, the commit and every flag the image is built
+with, `pio run -e thinknode_m7` reproduces the image on the toolchain the file
+pins, and the two files that use the library — `src/net/EthLink.h` and
+`src/net/EthLink.cpp` — are MIT like the rest of `src/`. Changing the line in
+`[libs].ethernet` to another commit, or to a fork, and building again is the whole
+of it. A release's `.bin` for that board carries the library statically linked;
+the release's page links this repository at the tag it was built from
+([`docs/release.md`](docs/release.md)).
+
+The two Heltec images contain no file of it: `src/net/EthLink.*` is compiled only
+under `MESHMASTER_ETH_CH390`, which `[env:thinknode_m7]` alone defines.

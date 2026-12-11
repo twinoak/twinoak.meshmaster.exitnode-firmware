@@ -14,6 +14,22 @@
 # the library's ESP-IDF face for a consumer, not a component of this build.
 cmake_minimum_required(VERSION 3.16.0)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+
+# The configuration every board is built under, and the one key a board may add to it
+# (task p1.28-81). `project()` below takes SDKCONFIG_DEFAULTS as a **list**, applied in order,
+# and falls back to sdkconfig.defaults alone when it is unset
+# (framework-espidf/tools/cmake/project.cmake, the `_sdkconfig_defaults` block). The ThinkNode
+# M7's module is octal PSRAM where sdkconfig.defaults says quad, which is not a build flag and
+# not something a Heltec may have moved under it - so that one key lives in
+# sdkconfig.thinknode_m7.defaults and tools/pio/arduino_component.py hands this file its path in
+# MESHMASTER_BOARD_DEFAULTS when the environment has such a file. A board without one is exactly
+# as it was: the list is then the single file the fallback would have chosen.
+set(SDKCONFIG_DEFAULTS "${CMAKE_SOURCE_DIR}/sdkconfig.defaults")
+if(MESHMASTER_BOARD_DEFAULTS)
+  list(APPEND SDKCONFIG_DEFAULTS "${MESHMASTER_BOARD_DEFAULTS}")
+  message(STATUS "MeshMaster: this board also reads ${MESHMASTER_BOARD_DEFAULTS}")
+endif()
+
 project(meshmaster-agent-firmware)
 
 # The Arduino core is compiled by the component build above, which does not see platformio.ini's

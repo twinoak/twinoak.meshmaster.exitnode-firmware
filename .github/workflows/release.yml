@@ -195,8 +195,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The same list as ci.yml. Adding a board is one line in both.
-        env: [heltec_v3, heltec_v4]
+        # The same list as ci.yml. Adding a board is one line in both - and a line in
+        # tools/release/build_release.py's BOARDS and a label in tools/release.ps1's
+        # $script:BoardLabels, which is what the notes' flashing table is built from.
+        env: [heltec_v3, heltec_v4, thinknode_m7]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -299,6 +301,8 @@ jobs:
       # stops with the line that broke it.
       - name: What's new, from the lines the tasks left
         shell: pwsh
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
         run: |
           $out = Join-Path $PWD 'out/release/WHATSNEW.md'
           try { ./tools/release.ps1 -Action notes -Out $out }
@@ -313,8 +317,21 @@ jobs:
           }
           ./tools/release.ps1 -Action whatsnew -File $out
 
+          # THE FLASHING TABLE, and the lines that are one board's own: a row a board with the name
+          # a person reads, then - for a board nobody releasing this firmware has run, and for a
+          # board whose image links something this repository's MIT licence does not cover - one
+          # line each (task p1.28-84). Built from the files that were really downloaded above, and
+          # from the lists in tools/release.ps1 where the labels and those two facts live; a file
+          # for a board the script has no name for stops the run here. The step below `cat`s it
+          # into NOTES.md, which is why it is written outside out/release and is published nowhere.
+          # The tag in the names is the one the files were NAMED with, which for a dry run is
+          # v0.0.0-dryrun and not the tag `plan` printed.
+          $named = 'v' + ($env:VERSION -split '\+')[0]
+          ./tools/release.ps1 -Action boards -Dir out/release -Tag $named -Out out/boards.md
+
       # The manifest, before the hashes and the notes, because it is read from the files
-      # themselves: every size and every SHA-256 comes off the four .bin files just downloaded,
+      # themselves: every size and every SHA-256 comes off the .bin files just downloaded - two a
+      # board, and three boards since task p1.28-84 -
       # and the `ota` load address comes out of the partition table the environment names
       # (task p1.15-58). It refuses before it writes: a file missing, a merged image that does not
       # carry this very application, an image with no descriptor or two, a descriptor that
@@ -370,17 +387,9 @@ jobs:
             echo "With the MeshCore web flasher, <https://meshcore.io>, in Chrome or Edge:"
             echo "choose **Custom firmware** and the file for your board."
             echo
-            echo "| Board | First install: a new board, or one running other firmware | Upgrade: a board already running this firmware |"
-            echo "|---|---|---|"
-            for f in meshmaster-agent-*-"$v"-merged.bin; do
-              board="${f#meshmaster-agent-}"; board="${board%-"$v"-merged.bin}"
-              case "$board" in
-                heltec_v3) label="Heltec V3" ;;
-                heltec_v4) label="Heltec V4" ;;
-                *) label="$board" ;;
-              esac
-              echo "| $label | \`$f\` | \`meshmaster-agent-$board-$v.bin\` |"
-            done
+            # The table, and the lines that are one board's own, from tools/release.ps1 in the
+            # step above: one place holds which boards there are and what each is called.
+            cat ../../out/boards.md
             cat <<'EOF'
 
           - **First install: the `-merged.bin`.** The flasher erases the whole board before it writes
@@ -442,23 +451,24 @@ jobs:
           get mqtt.status
           ```
 
-          **On either board, add MeshMapper as the second broker**: `set mqtt2.preset meshmapper`.
-          Both boards have had the memory for two slots since `v0.6.0`, whose lighter TLS took a
+          **On any of these boards, add MeshMapper as the second broker**: `set mqtt2.preset meshmapper`.
+          Both Heltecs have had the memory for two slots since `v0.6.0`, whose lighter TLS took a
           broker connection from 63 564 bytes of heap to 19 468; the walk of 2 November measured a
           V3 keeping two brokers and a MeshMaster handshake with about 55 000 bytes still free. A V3
           that came from `v0.5.0` with a second slot already stored in it opens that slot instead of
-          showing it off with the reason.
+          showing it off with the reason. The ThinkNode M7 is given the V3's measured figures until
+          somebody with one reports its own.
 
           The gate has not changed and is still what decides, board by board: a slot the heap cannot
           take stays `waiting-for-heap` and looks again every five seconds, and a MeshMaster call
           that comes near the floor closes the highest slot for ten minutes and counts it as `gave
           way`. `get mqtt.status`'s `memory` line prints the sum a slot opens above and the heap as
-          it is now. On a V4 the TLS buffers go to its PSRAM; **two slots on a V4 are expected, not
-          walked** - the figures are the V3's.
+          it is now. On a V4 and on an M7 the TLS buffers go to that board's PSRAM; **two slots
+          there are expected, not walked** - the figures are the V3's.
 
           `mqtt.iata` is your region: `AAL`, `AAR`, `BLL`, `ODE`, `CPH` or `RNN`. `mqtt.owner` is
           optional. The Danish observer guide's lines (`set mqtt1.preset custom`, …) work as typed
-          too, every one of them on both boards.
+          too, every one of them on every board here.
 
           **Naboer (neighbours)**: the board also publishes the repeaters it hears at zero hops and
           the scopes each one answers with — MeshView's *Direct neighbours* — once a day. Nothing to

@@ -25,9 +25,14 @@ const char kStepRollingBack[] = "rolling-back";
 const char kStepRestored[] = "restored";
 
 // The three reasons a trial can end badly, each beginning with the word a person reads on the
-// console (`update` says *rolled back: no wifi…*) and task 61 posts in the journal's note.
+// console (`update` says *rolled back: no link…*) and task 61 posts in the journal's note.
+//
+// The second said *no wifi* until task p1.28-83. The condition was always *the link*, and since
+// task p1.28-82 it is read through the seam (src/net/Link.h); with task p1.28-83 a board can have
+// a cable instead of WiFi, so a rollback that said *no wifi* on a board on a cable would have
+// named the wrong thing. `docs/field.md` §9's walk and `test/test_trial` carry the new word.
 const char kMissingMesh[] = "no mesh: the radio did not start in ten minutes";
-const char kMissingLink[] = "no wifi: the link or a clock off the network did not come up in ten minutes";
+const char kMissingLink[] = "no link: no link with a clock off the network came up in ten minutes";
 const char kMissingServer[] = "no server: no heartbeat was answered in ten minutes";
 
 void hexOf(const uint8_t* bytes, size_t len, char* out) {
@@ -66,7 +71,7 @@ const char* conditionWord(Condition which) {
     case Condition::Mesh:
       return "mesh";
     case Condition::Link:
-      return "wifi and the clock";
+      return "the link and the clock";
     case Condition::Server:
       return "a heartbeat answered";
   }
@@ -595,7 +600,7 @@ bool Updater::conditionMet(Condition which) const {
 }
 
 void Updater::conditionsLine(char* out, size_t cap) const {
-  snprintf(out, cap, "mesh, wifi and the clock, and a heartbeat answered %lu s into the trial",
+  snprintf(out, cap, "mesh, the link and the clock, and a heartbeat answered %lu s into the trial",
            static_cast<unsigned long>((metMs_[2] - trialStartMs_) / 1000u));
 }
 
@@ -656,7 +661,7 @@ void Updater::reportOther(TextOut& out) const {
 void Updater::report(TextOut& out) const {
   if (onTrial_) {
     const uint32_t left = trialLeftMs();
-    out.printf("trial     on trial, %lu min %lu s left: mesh %s, wifi and clock %s, heartbeat %s\r\n",
+    out.printf("trial     on trial, %lu min %lu s left: mesh %s, link and clock %s, heartbeat %s\r\n",
                static_cast<unsigned long>(left / 60000u), static_cast<unsigned long>((left / 1000u) % 60u),
                met_[0] ? "yes" : "not yet", met_[1] ? "yes" : "not yet", met_[2] ? "yes" : "not yet");
     char when[24];

@@ -22,7 +22,7 @@ test, so it is the session the console accepts, line for line.
 | `status` | a first line in `!!` while this board's partition-table sector holds no table and the firmware is putting the old one back (`update slot`, below) — and nothing at all there otherwise — then firmware, board and reset reason, the public key, the radio and its frame counters, WiFi with this board's own address on the network and the name it announces itself by (below), time and where it came from, the server's last answer, the heartbeat, the flood scope and what each shape has earned (task p1.8-32, below), the observer (its two slots and their states, or why it is off, how many packet messages it has made and how many slots are connected), the settings meshmaster.dk may set and what it last set (task p1.25-78, below), the heap, the loop task's `stack` line (below — the observer's own two tasks' `stack` lines are in `get mqtt.status`), and the uplink's kept connection with what the last call cost (task p1.8-30, below) |
 | `mesh` | the adverts heard: how many, how many are waiting to be posted and how many the ring dropped, and the last five with their names, roles, hops, SNR and RSSI |
 | `server` | the exit node's loop: the last heartbeat and the next, the last observation batch, the batch that went out and is still waiting for an answer (`batchid`, when there is one), the job counters, and the four error counters the heartbeat itself carries |
-| `jobs` | the airtime budget in force and what it has spent, how many claims were made, the thirteen job types this firmware advertises, and the last ten jobs with their outcome, their transaction count and when they ended. A job whose result the server **refused** carries the status it was refused with — *(refused by the server: http 400)* — and a `refused` line counts them; *(not posted)* means the result is still waiting in the buffer |
+| `jobs` | the airtime budget in force and what it has spent, how many claims were made, the fourteen job types this firmware advertises, and the last ten jobs with their outcome, their transaction count and when they ended. A job whose result the server **refused** carries the status it was refused with — *(refused by the server: http 400)* — and a `refused` line counts them; *(not posted)* means the result is still waiting in the buffer |
 | `sessions` | the repeater logins the board holds: per repeater the first twelve characters of its key, the class the session serves, the level the repeater granted and its age. A session is a key, a class, a role byte and a time; no secret is in one, and none is printed |
 | `errors` | every counter the heartbeat carries, under the name the exit node's page shows it by, with what it means and the figures beside it that never leave the board |
 | `reboots` | why this board is running: this boot's reset reason, how many restarts there have been since the last power cut, and the last five with their reason, the time and the uptime they happened at. The log is in RTC memory, so it survives a watchdog reset and a `reboot`, and a power cut clears it |
@@ -67,7 +67,7 @@ the same key: redacted on echo, `set` or `unset` in `get`.
 | `agc.reset.interval` | seconds between resets of the radio's receiver, 0..3600; `0` never resets it. Whole seconds, taken by MeshCore's own dispatcher, in force from the moment it is set ([the `radio` line](#the-radio-and-frames-lines-of-status) below) | `4`, the seconds the standard profile gives the repeaters | yes |
 | `log.level` | `error`, `warn`, `info`, `debug` | `info` | yes |
 | `log.frames` | `on`, `off`: one log line per frame, both directions. A frame of a job in flight - the login, the request, a CLI line and its reply, a trace - is printed as hex, header, path and payload; a login that carries a password, and the `password` line of a rotation and the reply that echoes it, are printed with their encrypted bodies as one `*` per byte, which is the .NET agent's redaction of `CMD_SEND_LOGIN` and of a sensitive CLI line; an advert and the mesh's own chat are the header line only, never their bytes | `off` | yes |
-| `display.timeout` | seconds, 0..86400: how long the OLED stays lit after a button press | `0`: it never turns off. `300` is the five minutes this firmware did before task p1.2-09 | yes |
+| `display.timeout` | seconds, 0..86400: how long the OLED stays lit after a button press. **On a board with a panel only** — a ThinkNode M7 has none, so it has no such key: it is in no `get`, no `help` and no report, and `set display.timeout …` answers `error: display.timeout: this board has no display panel` (task p1.28-81) | `0`: it never turns off. `300` is the five minutes this firmware did before task p1.2-09 | yes |
 | `flood.scope` | the region every flood carries: a region name of at most 30 characters (the firmware's own region-name characters — letters, digits and `-`; a leading `#` is accepted and dropped), or `*` for no transport code at all. A private region (`$name`) is refused: the setting takes names, never keys | `dk`, the Danish standard's region | yes |
 | `flood.unscoped` | `retry`, `never`: whether the **second** flood of a transaction drops the scope, which is one try at the shape a repeater with no region map still forwards | `retry`, while unscoped floods are forwarded at all | yes |
 | `lat` | the node's latitude in decimal degrees, -90..90. Kept to the **microdegree** — the unit an advert carries — and printed back with its six decimals, so `set lat 56.162939` is what `get lat` says and what is published; a seventh decimal is rounded into the sixth and `set lat 56` is kept as `56.000000`. With `lon` it is published in this node's own advert to its broker slots, which is what gives its observer a position on the maps ([`observer.md`](observer.md#a-position-for-the-observer)). **Nothing of it is ever sent on the radio** | none: no advert is published | yes |
@@ -171,6 +171,36 @@ kept connection that turns out dead when a request goes over it is
 `uplink: the kept connection was dead under the request; reopened inside the
 call`, and the call is answered on the new connection: nothing the loop sees.
 
+### The `!!` lines of `status`, and a board that cannot store
+
+Two things put a line at the very top of `status`, above `firmware`, marked
+`!!`. Both stay for as long as the firmware runs, because neither can come
+right by itself, and a board with neither of them prints no such line at all.
+
+```
+!!        the sector holds no table ...
+!!        cannot store: NVS could not be opened - nothing you type will be kept
+```
+
+The **first** is the partition table's own sector holding neither table, which
+only `update slot` can bring about and which `update` prints too — see that
+command above.
+
+The **second** is a board that **cannot keep what it is told**, and it names
+which of three things went wrong. Any of them means the same thing to whoever
+is at the window: nothing typed will be kept, the token included.
+
+| in the line | what it is |
+|---|---|
+| `NVS could not be opened` | the settings store did not open at boot. Every `set` is refused in a sentence of its own (`error: <key> could not be stored in NVS`) and every key reads its built-in default |
+| `the identity could not be saved` | the radio made a key and the file system would not keep it, so this board is somebody new after every restart and meshmaster.dk sees a new exit node each time |
+| `the flash driver and the memory map disagree at byte 0x0NN of the table's sector` | **the fault under the other two.** The firmware reads its own partition table twice at boot — once the way the ESP-IDF's flash driver reads it, once through the memory map the processor fetches its own code through — and the two are not the same bytes. The driver is reading the flash at the wrong clock and hands back bytes that are not on it, with no error; the board still runs, because code comes through the map. This is what 0.7.11's ThinkNode M7 did, and what it did not say |
+
+Each of the three is an **error line in the log** where it was found, so `dump`
+has all of them and the order they happened in; the line above is the summary
+`status` prints afterwards. A board that can store prints neither the line nor
+the log lines, and `status` is exactly what it always was.
+
 ### The `radio` and `frames` lines of `status`
 
 ```
@@ -180,8 +210,14 @@ frames    rx 32 (advert 23, grp-txt 6, txt 0, ack 0, path 0, trace 0, other 3), 
 
 **`receiver reset every 4 s`** is `agc.reset.interval`, and `receiver never
 reset` is what the line says at `0`. MeshCore's dispatcher puts the radio's
-receiver back on a timer of this length — a warm sleep of the SX1262, which
-resets its analog frontend — and the timer is the firmware's to turn on: it is
+receiver back on a timer of this length — a warm sleep of the radio, which
+resets its analog frontend, and then the calibration its chip needs: the SX1262
+re-calibrates for the operating frequency and re-applies the DIO2 switch and the
+boosted gain, the ThinkNode M7's LR1110 warm-sleeps, calibrates every block and
+re-calibrates image rejection for the frequency in use
+(`src/helpers/radiolib/SX126xReset.h` and `LR11x0Reset.h` at the pin). The line
+is the same on either chip, and so is the timer, which is the firmware's to turn
+on: it is
 off in MeshCore unless an application asks for it, and this firmware asked for
 it in task p1.18-66. Four seconds is what the standard profile gives the
 repeaters, and the number is yours to change; it is in force from the moment it
@@ -210,6 +246,19 @@ wifi      connected to Twinoak, 192.168.1.20, rssi -61 dBm (1 connects, 0 drops)
 wifi      off, wifi.ssid is unset, mac 34:85:18:1a:2b:3c, name meshmaster-2b3c
 ```
 
+This is the line of **the link that carries** (`src/net/Link.h`, task p1.28-82),
+and on a board with one network port — both Heltecs — that is WiFi and nothing
+else, so the line is word for word what it was. What `connects` and `drops` count, here and in the heartbeat's
+`wifiReconnects` (`errors`, and the exit node's page), is now connections of
+**any** kind of link: a WiFi network joined, and from task p1.28-83 a cable that
+came up or a change from one of the two to the other. `wifiReconnects` is the
+agent contract's name and is not changing — the server and the .NET agent share
+it — so it is read as *links after the first* and not as *WiFi*.
+
+Everything that is WiFi's own stays WiFi's own and is on no other board's
+line: the `wifi` command's scan, the `wifi.ssid` and `wifi.pass` keys, and the
+rejoin with backoff that this line's `waiting to retry … in N s` is about.
+
 **`mac`** is this board's station address, and **`name`** is what it calls
 itself on the network: `meshmaster-` and the last four characters of that
 address, lower case. Both are on the line in every state, including before any
@@ -223,6 +272,65 @@ back under the same name after a reflash, an `erase confirm` or an update. And
 the address is the chip's own, burnt in at the factory — this firmware sets no
 MAC, and a native test walks `src/` and `lib/` for every call that would
 ([`README.md`](../README.md), *Rails that hold in every task*).
+
+### The `cable` and `link` lines, on a board with an Ethernet port
+
+A ThinkNode M7 has a CH390 Ethernet port with PoE, so `status` on that board has
+three lines about its network where a Heltec has one:
+
+```
+cable     connected, 100 Mbit/s full duplex, 192.168.1.31 (1 connects, 0 drops), mac 36:85:18:1a:2b:3d, name meshmaster-2b3c
+wifi      stopped, Twinoak is the fallback and the cable carries (0 connects, 0 drops), mac 34:85:18:1a:2b:3c, name meshmaster-2b3c
+link      the cable carries (1 connects, 0 drops); the cable carries, wifi stopped
+```
+
+**`cable`** is the port: a link, its speed and duplex, the address DHCP gave it,
+how many times it has come up and how many of those fell, its own MAC and the
+board's name. The states it can be in are `no cable` (nothing plugged in, or
+nothing at the other end), `cable, 100 Mbit/s full duplex, waiting for an
+address` (a link, and DHCP has not answered yet), `connected`, and
+`not found (the CH390 did not start)` — which is a board whose Ethernet chip did
+not answer at boot and which is then a board with no cable at all.
+
+**`wifi`** is the WiFi link's own line, in the same words it has on a Heltec,
+with one state more: `stopped`, which is WiFi deliberately down because the cable
+carries. `wifi.ssid` and `wifi.pass` still do what they do, and `wifi` still
+scans; the board simply does not join while it has a cable.
+
+**`link`** is which of the two carries, the board's own connect and drop counts —
+the ones the heartbeat's `wifiReconnects` is one less than — and what the rule is
+doing. **Cable first, WiFi fallback**, and there is no key for any of it:
+
+- the cable carries whenever it has a link **and** an address;
+- WiFi is started only while the cable cannot carry and `wifi.ssid` is set, and
+  is stopped when the cable carries again. **One interface is up at a time**, so
+  there is one route and one set of name servers and no question of which link a
+  packet took — falling back therefore takes as long as joining WiFi takes;
+- a cable with a link and no address is waited **30 seconds** before WiFi is
+  started (a managed switch's spanning tree can hold a freshly linked port that
+  long before a DHCP reply can get through), and a cable that got its address
+  back holds it **10 seconds** before WiFi is stopped (so that a switch being
+  restarted does not cost the board the link that is working);
+- for the first five seconds of a boot the `link` line says *the cable has not
+  answered yet*: the Ethernet driver asks the chip for a link on a two-second
+  timer, so until then *no cable* and *not asked yet* look the same and nothing
+  is started on the cable's account.
+
+Every change of carrier is one line in the log — `link: the cable carries (1
+connects, 0 drops); …` — and is a **new connection** to everything above the
+network: the kept TLS connection to meshmaster.dk is dropped and made again, the
+clock asks the network for the time again, and the observer's broker sessions are
+told. That is the same thing a WiFi link that fell and came back has always been.
+
+**The port's MAC is not the station's.** The cable's address is the one the chip
+derives for Ethernet — the eFuse address with its last byte plus one and the
+locally-administered bit set — so an M7 appears in a router's lease list under
+**one name and two addresses**, one per link. A reservation for the cable is made
+by the `cable` line's MAC and a reservation for WiFi by the `wifi` line's.
+Neither is settable: this firmware sets no MAC on either link.
+
+A board with no Ethernet port prints neither of these lines and is unchanged.
+
 
 The name is handed to the network before the board asks for an address, so the
 first DHCP request already carries it. Two boards on one network are therefore
@@ -291,7 +399,7 @@ and again only when the connection is gone. The line says:
 
 | | |
 |---|---|
-| `connection kept since HH:MM:SS (root …)` | there is a connection, made at that time, verified against that root. Otherwise `no connection kept (why)`: `the server closed it`, `the last call failed`, `the server answered and closed`, `the root changed`, `dropped on purpose` |
+| `connection kept since HH:MM:SS (root …)` | there is a connection, made at that time, verified against that root. Otherwise `no connection kept (why)`: `the server closed it`, `the last call failed`, `the server answered and closed`, `the root changed`, `dropped on purpose` — which is the URL or the token having changed, or **the link having been remade under it**: a WiFi network rejoined, or a change from one link to another (`src/agent/KeepAlive.h`, task p1.28-82). A connection kept over a link that is gone is dropped rather than left for the next request to wait fifteen seconds to find out |
 | `N handshake(s) for M call(s)` | TLS handshakes since boot against calls since boot. One per connection, not one per call: on a board whose calls are 30 s apart this is a handful against hundreds. `reused` is the calls answered on a kept connection; `reopened in-call` the kept connections that were dead under a request and remade inside the same call |
 | `last call … free before, lowest … during, … after` | what the last call cost the heap. *Lowest* is the lowest free heap seen during the call: **exact for mbedtls's own allocations** - every one of them goes through a wrapper of its allocator while a call is in flight, which is the whole handshake and both 16 KB content buffers - sampled at four points for the rest (lwIP, HTTPClient's buffers), and exact for everything if the board's `min ever` moved during the call. The handshake is the peak; a reused call dips far less |
 
@@ -627,6 +735,14 @@ never logged, the mesh's own chat is counted by type and dropped unread, and
 
 ## The OLED
 
+**A board without one.** The ThinkNode M7 has no display and no button this
+firmware reads: nothing of the panel is in its image, `status`' last line says
+`oled none` in place of `on`/`off`/`not found`, and `display.timeout` is not one
+of its keys (the row above). The board's button is upstream's
+`PIN_USER_BTN_ANA`, which on a Heltec only lights a panel — so with no panel
+there is nothing for it to do and nothing here reads it. Everything below is a
+Heltec's.
+
 Four lines, redrawn once a second, and the panel **stays on**: `display.timeout`
 is the seconds of no button press after which it goes dark and its default is
 `0`, which never turns it off. A **click on the user button** (PRG, GPIO 0)
@@ -668,6 +784,10 @@ server comes back. What the four lines say is a pure function of a struct
 (`test/test_display_lines`); the toggle and the timeout need the board.
 
 ## The bench walk
+
+**A Heltec's.** A ThinkNode M7 has a cable, no panel and nothing read off one
+yet: [`field.md` §11](field.md#11-a-thinknode-m7-from-the-box) is that board's
+own walk, step by step, with the lines to copy back.
 
 1. Flash (README.md), open the port, see the banner and the prompt.
 2. `status`: an identity (64 hex characters), the radio parameters, `wifi off`,

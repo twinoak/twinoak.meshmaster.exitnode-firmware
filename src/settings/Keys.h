@@ -16,6 +16,13 @@
 // air - and they are kept by not being reported at all, because meshmaster.dk keeps no table of
 // keys and may set only a key a board has reported (its D-56).
 //
+// Since task p1.28-81 a row may also name **a piece of hardware the key needs** (`KeyNeeds`).
+// `display.timeout` needs a panel, and a board without one - the ThinkNode M7 - does not have
+// that key at all: it is in no `get`, no `help` and no report to meshmaster.dk, and `set` refuses
+// it in a sentence. That is one property of one row read in four places (`keyOnThisBoard`), and
+// not a test at each place a key is listed; whether this board has a panel is the board's
+// profile's answer (src/observer/Board.h).
+//
 // Since task p1.18-66 it holds `agc.reset.interval`: how often the dispatcher puts the radio's
 // receiver back, in whole seconds, 0 being never. The name is the repeaters' own for the same
 // setting, and what it means is src/mesh/Receiver.h.
@@ -79,6 +86,13 @@ enum class KeyClass : uint8_t {
   Console,   // the console's own: not reported at all, and an ask that names it is refused
 };
 
+// What a row needs of the board it runs on (task p1.28-81). Most rows need nothing; a row that
+// names hardware is not a key at all on a board without it.
+enum class KeyNeeds : uint8_t {
+  Nothing = 0,  // every board has this key
+  Panel,        // a display panel: `display.timeout` and nothing else today
+};
+
 struct KeyDef {
   const char* name;      // what the console calls it, e.g. "wifi.ssid"
   const char* nvs;       // the NVS key (15 characters at most - NVS's limit, not ours)
@@ -90,6 +104,7 @@ struct KeyDef {
   uint16_t maxLen;
   const char* help;      // one line for `help`
   KeyClass cls;          // who may set it: the server, the server but never read it, or the console
+  KeyNeeds needs;        // hardware the key needs; a board without it does not have the key
 };
 
 // The longest value any key accepts, and the buffer size a caller needs for one.
@@ -108,6 +123,18 @@ const char* explainKey(const char* name);
 
 // True for the keys whose value is never printed.
 bool isSecret(const KeyDef& key);
+
+// ---- a key this board does not have (task p1.28-81) -------------------------------------------
+
+// Whether this board has the key at all: true for every row that needs nothing, and for a row
+// that names hardware only when the board's profile says the board has it
+// (src/observer/Board.h). `get`, `get <key>`, `help`, the report and `set` all read this one
+// answer, so a board without a panel has no `display.timeout` in any of them.
+bool keyOnThisBoard(const KeyDef& key);
+
+// Why this board does not have the key, as one phrase for a refusal - "this board has no display
+// panel" - or nullptr when it does have it.
+const char* keyAbsentReason(const KeyDef& key);
 
 // Validate `value` for `key`. On refusal, `err` (errCap bytes) gets one line saying why.
 bool validateValue(const KeyDef& key, const char* value, char* err, size_t errCap);
@@ -143,7 +170,9 @@ double numericValueDouble(const char* value);
 // is this board's provider over it.
 
 // Whether the server is told about this key at all, and therefore whether it may set it. False
-// for every KeyClass::Console row and true for the other two.
+// for every KeyClass::Console row and true for the other two. A key this board does not have is
+// not reported either, which `reportedKeyCount`/`reportedKeyAt` below is where that happens -
+// this answer is about the row's class alone.
 bool isReported(const KeyDef& key);
 
 // The contract's kind for a key: `text`, `secret`, `integer`, `decimal`, `onOff` or `choice`, and
@@ -172,7 +201,10 @@ double reportedNumber(float v);
 // secret, always and at every revision. `stored` is nullptr or "" when the key is unset.
 const char* reportedValue(const KeyDef& key, const char* stored);
 
-// The reported keys, in the table's own order, which is the order the page shows them in.
+// The reported keys, in the table's own order, which is the order the page shows them in. A key
+// this board does not have is not among them (task p1.28-81): the server may set only a key the
+// board reported, so leaving it out is the whole of how a board without a panel is never asked
+// for `display.timeout`.
 int reportedKeyCount();
 const KeyDef* reportedKeyAt(int i);
 

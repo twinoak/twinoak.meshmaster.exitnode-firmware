@@ -167,6 +167,10 @@ ParseResult parseLine(const char* line) {
       }
       return refuse("unknown key: %s (try 'help')", rest);
     }
+    // A key this board does not have is refused by name with the reason, not called unknown
+    // (task p1.28-81): `get display.timeout` on a board with no panel says so, and the same
+    // sentence refuses a `set` of it (src/settings/Keys.cpp, validateValue).
+    if (const char* absent = keyAbsentReason(*key)) return refuse("%s: %s", key->name, absent);
     ParseResult r = accept(Verb::Get);
     r.command.key = key;
     return r;

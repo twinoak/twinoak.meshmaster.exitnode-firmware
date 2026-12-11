@@ -202,9 +202,9 @@ struct FixedStatus : public StatusSource {
     f.origin = "MeshMaster-TEST";
     f.originId = originId.c_str();
     f.model = "Heltec V3";
-    f.firmwareVersion = "meshmaster-agent 0.0.0-dev on MeshCore companion-v1.17.1";
+    f.firmwareVersion = "v1.18.0-81dbae5";
     f.radio = "869.617981,62.5,8,8";
-    f.clientVersion = "meshcore/meshmaster-agent 0.0.0-dev on MeshCore companion-v1.17.1";
+    f.clientVersion = "meshmaster-agent/0.7.10+542d862";
     f.atEpoch = g_epoch;
     f.uptimeSecs = static_cast<int>(g_millis / 1000);
     return mm::observer::formatStatus(f, out, cap);
@@ -324,7 +324,7 @@ struct Rig {
     settings.slot[1].preset = "none";
   }
 
-  void configure() { link.configure(settings, observerEnabled(settings, nullptr, 0), pubHex.c_str(), "meshcore/test"); }
+  void configure() { link.configure(settings, observerEnabled(settings, nullptr, 0), pubHex.c_str(), "meshmaster-agent/test"); }
 
   // Loop once, then move the clock.
   void tick(uint32_t ms = 0) {
@@ -596,7 +596,7 @@ TEST(Clock, NoClockNoTokenNoConnection) {
   EXPECT_NE(std::string::npos, json.find("\"aud\":\"mqtt.meshview.dk\""));
   EXPECT_NE(std::string::npos, json.find("\"owner\":\"0123456789ABCDEF"));
   EXPECT_NE(std::string::npos, json.find("\"email\":\"owner@example.dk\""));
-  EXPECT_NE(std::string::npos, json.find("\"client\":\"meshcore/test\""));
+  EXPECT_NE(std::string::npos, json.find("\"client\":\"meshmaster-agent/test\""));
 }
 
 TEST(Clock, TheTokenIsRenewedFiveMinutesBeforeItExpiresWithANewSession) {
@@ -778,7 +778,8 @@ TEST(Heap, BothBoardsOpenTwoSlotsAndABoardWithOneRefusesSlot2WithTheReason) {
                                      0,
                                      kHeltecV3.uplinkDipBytes,
                                      "this test's own profile",
-                                     "this test's own profile"};
+                                     "this test's own profile",
+                                     true};
   Rig one(kOneSlot);
   one.settings.slot[1].preset = "meshmapper";
   one.configure();
@@ -825,6 +826,31 @@ TEST(Heap, BothBoardsOpenTwoSlotsAndABoardWithOneRefusesSlot2WithTheReason) {
   EXPECT_EQ(2, v4.link.connectedSlots());
   EXPECT_EQ(2, v4.link.board().slots);
   EXPECT_STREQ("heltec_v4", v4.link.board().name);
+}
+
+// The profile is the board's **name** and not whether the build has PSRAM (task p1.28-81).
+// Until then src/observer/Board.cpp chose by BOARD_HAS_PSRAM, which the ThinkNode M7's board
+// definition carries too - so an M7 would have been given a Heltec V4's profile, a Heltec V4's
+// name in `get mqtt.status` and a Heltec V4's panel, which it does not have. A name no profile
+// is called gets the V3's: the least of everything.
+TEST(Heap, AProfileIsTheBoardsNameAndNotWhetherTheBuildHasPsram) {
+  EXPECT_STREQ("thinknode_m7", profileForName("thinknode_m7").name);
+  EXPECT_STREQ("heltec_v3", profileForName("heltec_v3").name);
+  EXPECT_STREQ("heltec_v4", profileForName("heltec_v4").name);
+  EXPECT_STREQ("heltec_v3", profileForName("a board nobody has written down").name) << "the least of everything";
+  EXPECT_STREQ("heltec_v3", profileForName(nullptr).name);
+
+  // The M7 has PSRAM, as a V4 does, and is still not a V4: its own figures, its own name, and no
+  // panel where both Heltecs have one.
+  const BoardProfile& m7 = profileForName("thinknode_m7");
+  EXPECT_TRUE(m7.psram);
+  EXPECT_FALSE(m7.panel) << "no display is fitted and none is built into the image";
+  EXPECT_TRUE(kHeltecV3.panel);
+  EXPECT_TRUE(kHeltecV4.panel);
+  EXPECT_EQ(2, m7.slots);
+  EXPECT_EQ(kHeltecV3.slotInternalBytes, m7.slotInternalBytes) << "the V3's measured figure, unreduced";
+  EXPECT_EQ(kHeltecV4.slotPsramBytes, m7.slotPsramBytes) << "the same buffers as a V4 borrows there";
+  EXPECT_EQ(kHeltecV3.uplinkDipBytes, m7.uplinkDipBytes) << "the V3's measured handshake";
 }
 
 // A V4 counts both heaps: the slot's TLS buffers are PSRAM's (src/platform/TlsHeap.cpp), so the

@@ -24,6 +24,9 @@
 #ifndef FIXTURES_DIR
 #error "FIXTURES_DIR must be defined; platformio.ini's [env:native] does it"
 #endif
+#ifndef AHEAD_FIXTURES_DIR
+#error "AHEAD_FIXTURES_DIR must be defined; platformio.ini's [env:native] does it"
+#endif
 
 namespace {
 
@@ -40,6 +43,14 @@ std::string read(const fs::path& path) {
 }
 
 std::string fixture(const std::string& name) { return read(fs::path(FIXTURES_DIR) / (name + ".json")); }
+
+// A fixture that **waits** (tests/fixtures/contracts-ahead/): an envelope written here from the
+// line of the task that needs it, because meshmaster.dk has not landed it yet. Read exactly as a
+// copied one is, from the directory `[env:native]` names, and compared with the copied file byte
+// for byte the day the sync brings it (task p1.29-86).
+std::string waiting(const std::string& name) {
+  return read(fs::path(AHEAD_FIXTURES_DIR) / (name + ".json"));
+}
 
 // The second job of the pair: telemetry for the same repeater, grouped with the first, at class
 // `acl` - which is the material these four types ever carry, the granted level and no secret.
@@ -544,16 +555,88 @@ TEST(Claim, AGuestJobTheServerSentWithNoCredentialAtAllIsRunnable) {
 
 // Every type of API §3, in JobTypes.All's order - which is the order AgentHeartbeat.json carries
 // them, so test_envelopes holds the heartbeat's bytes to the fixture with this very list.
-TEST(Claim, TheThirteenTypesAreTheOnesThisFirmwareAdvertisesInTheFixturesOrder) {
-  ASSERT_EQ(mm::kJobTypeCount, 13);
-  const char* expected[] = {"status",   "telemetry",      "neighbours", "config.read",  "config.apply", "cli",   "trace",
-                            "discover", "advert.request", "clock.sync", "password.set", "acl.set",      "reboot"};
+// `route.flood` is the fourteenth and is **last**, which is where a type the server adds goes
+// (task p1.29-86): the thirteen before it keep the places they had, so a server reading an older
+// board's heartbeat reads the same list it always read.
+TEST(Claim, TheFourteenTypesAreTheOnesThisFirmwareAdvertisesInTheFixturesOrder) {
+  ASSERT_EQ(mm::kJobTypeCount, 14);
+  const char* expected[] = {"status",   "telemetry",      "neighbours", "config.read",  "config.apply", "cli",
+                            "trace",    "discover",       "advert.request", "clock.sync", "password.set",
+                            "acl.set",  "reboot",         "route.flood"};
   for (int i = 0; i < mm::kJobTypeCount; i++) {
     EXPECT_STREQ(mm::kJobTypes[i], expected[i]) << i;
     EXPECT_TRUE(mm::isKnownJobType(mm::kJobTypes[i]));
   }
   EXPECT_FALSE(mm::isKnownJobType("config.write"));
   EXPECT_FALSE(mm::isKnownJobType(nullptr));
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// route.flood (task p1.29-86; meshmaster.dk's task p4.58-282)
+
+// The payload is **tests/fixtures/contracts-ahead/RouteFloodPayload.json** until meshmaster.dk's
+// task 282 lands and the sync brings the real file (that directory's README, and this pile's
+// FOLLOWUPS.md): one optional member, a region's name for this one flood. Read here with the
+// firmware's own parser, with the scope and without it.
+TEST(Claim, TheRouteFloodPayloadsScopeIsReadAndAbsentIsNoScopeAtAll) {
+  const std::string head = "{\"serverTime\":\"2026-09-18T10:00:03Z\",\"jobs\":[";
+  const std::string common =
+      ",\"repeater\":{\"id\":17,\"label\":\"x\",\"publicKey\":\"a1b2\"},\"credentialClass\":\"guest\","
+      "\"leaseUntil\":\"2026-09-18T10:02:03Z\",\"timeouts\":{\"perHopMs\":4000,\"loginMs\":8000},\"payload\":";
+
+  std::string reply = head + "{\"id\":40,\"type\":\"route.flood\"" + common + waiting("RouteFloodPayload") + "}," +
+                      "{\"id\":41,\"type\":\"route.flood\"" + common + "{}}]}";
+  mm::ClaimedJob jobs[mm::kClaimMax];
+  int count = 0;
+  uint32_t serverTime = 0;
+  char err[96] = {0};
+  ASSERT_TRUE(mm::parseClaimResponse(&reply[0], reply.size(), jobs, mm::kClaimMax, count, serverTime, err, sizeof err))
+      << err;
+  ASSERT_EQ(count, 2);
+
+  EXPECT_TRUE(jobs[0].hasFloodScope);
+  EXPECT_STREQ(jobs[0].floodScope, "dk-jylland");
+  EXPECT_FALSE(jobs[1].hasFloodScope) << "no `scope` member at all is the exit node's own scope";
+  EXPECT_STREQ(jobs[1].floodScope, "");
+
+  // A name no region has is **kept** and refused at the mesh, not dropped here: dropping it would
+  // make "a scope this board cannot send in" look like "no scope was named", and the flood would
+  // go out in this board's own and be reported `ok`.
+  for (const char* named : {"*", "", "$private", "dk nowhere"}) {
+    std::string one = head + "{\"id\":42,\"type\":\"route.flood\"" + common + "{\"scope\":\"" + named + "\"}}]}";
+    ASSERT_TRUE(mm::parseClaimResponse(&one[0], one.size(), jobs, mm::kClaimMax, count, serverTime, err, sizeof err))
+        << err;
+    ASSERT_EQ(count, 1);
+    EXPECT_TRUE(jobs[0].hasFloodScope) << named;
+    EXPECT_STREQ(jobs[0].floodScope, named);
+  }
+}
+
+// Its class is `acl` or `guest` and nothing else (the contract): `admin` would put the admin
+// password on the air to measure a route and rewrite this key's entry to admin doing it, and
+// `none` has no login to make.
+TEST(Claim, ARouteFloodRunsAtAclAndAtGuestAndAtNeitherOfTheOtherTwo) {
+  std::string reply = recordedClaim();
+  mm::ClaimedJob jobs[mm::kClaimMax];
+  int count = 0;
+  uint32_t serverTime = 0;
+  char err[96] = {0};
+  ASSERT_TRUE(mm::parseClaimResponse(&reply[0], reply.size(), jobs, mm::kClaimMax, count, serverTime, err, sizeof err))
+      << err;
+  char why[200] = {0};
+
+  mm::ClaimedJob job = jobs[1];  // the acl-class job of the pair, with its granted level
+  std::snprintf(job.type, sizeof job.type, "%s", "route.flood");
+  EXPECT_TRUE(mm::canRun(job, why, sizeof why)) << "at acl: " << why;
+  job.credentialClass = mm::CredentialClass::Guest;
+  job.hasAclLevel = false;  // the guest door makes no grant, and a guest login with one is refused
+  EXPECT_TRUE(mm::canRun(job, why, sizeof why)) << "at guest: " << why;
+  job.credentialClass = mm::CredentialClass::Admin;
+  EXPECT_FALSE(mm::canRun(job, why, sizeof why)) << "at admin";
+  EXPECT_NE(std::string(why).find("route.flood"), std::string::npos) << why;
+  job.credentialClass = mm::CredentialClass::None;
+  EXPECT_FALSE(mm::canRun(job, why, sizeof why)) << "at none";
 }
 
 // The six writes run at admin and at nothing less (JobTypes.CredentialClasses).

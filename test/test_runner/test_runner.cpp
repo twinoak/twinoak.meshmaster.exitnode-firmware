@@ -147,7 +147,18 @@ std::vector<fake::NeighbourEntry> neighbourList(int count) {
   return list;
 }
 
-// Two invented job types compiled in beside the thirteen: what a consumer of the library does
+// The frames of a job, in order, with the ways back among them - `mesh.frames()` as a sentence,
+// so a failure prints what went on the air rather than an index.
+std::string framesOf(const fake::FakeMesh& mesh) {
+  std::string out;
+  for (const std::string& frame : mesh.frames()) {
+    if (!out.empty()) out += " ";
+    out += frame;
+  }
+  return out;
+}
+
+// Two invented job types compiled in beside the fourteen: what a consumer of the library does
 // with `IJobExtension` (agent/IJobExtension.h).
 class FakeExtension : public mm::IJobExtension {
  public:
@@ -240,6 +251,19 @@ class RunnerTest : public ::testing::Test {
   static constexpr int kThirtyKeyRead = 34;
 
   std::string outcomeOf(const std::string& body) const { return memberOf(body, "outcome"); }
+
+  // What `sessions` prints, for a test that asks whether a session was kept at all (task
+  // p1.29-86): `0 live of 4 slots` or `1 live of 4 slots`, and the keys under it.
+  std::string sessionsReport() const {
+    class Out : public mm::TextOut {
+     public:
+      void write(const char* text, size_t len) override { out.append(text, len); }
+      std::string out;
+    };
+    Out sink;
+    runner.reportSessions(sink);
+    return sink.out;
+  }
   // Where a failed job failed (task p1.7-28), or "" when the result carries no such member -
   // which is what `memberOf` gives for an absent one, and an absent one is the point of half the
   // tests below.
@@ -990,6 +1014,216 @@ TEST_F(RunnerTest, DiscoverAtGuestWithNoPasswordOnARepeaterThatHasOneIsTheSilenc
   ASSERT_EQ(mesh.sendCount(), 2);
   EXPECT_EQ(mesh.sends()[1].kindName(), std::string("discovery")) << "the last resort, once";
   EXPECT_NE(logOf(body).find("the last resort"), std::string::npos) << body;
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// route.flood (task p1.29-86; meshmaster.dk's task p4.58-282, the same contract text)
+//
+// One flooded login and nothing else on the air. What these hold is each clause of that: how many
+// packets went out and of what kind, that the claim's path is ignored, that the result is a
+// discover's, that nothing is kept and that nothing is counted. The **scope** is held in
+// test/test_flood_scope, where the arithmetic a scope is made of lives.
+
+TEST_F(RunnerTest, ARouteFloodIsOneFloodedLoginAndReportsTheRouteItsReplyCameBackBy) {
+  mesh.setGuestPassword("gu3st-pass");
+  mesh.setReturnPath({0x86, 0x23, 0x86, 0x26}, 2);  // the two hops of 9 December, two bytes each
+  const std::string body = run(fake::Job(12700, "route.flood")
+                                   .atClass("guest")
+                                   .leasedUntil(kLease)
+                                   .withGuestPassword("gu3st-pass")
+                                   .withNoPath());
+
+  EXPECT_EQ(outcomeOf(body), "ok");
+  EXPECT_EQ(framesOf(mesh), "login") << "one packet, and it is the login: " << logOf(body);
+  EXPECT_EQ(mesh.logins(), 1);
+  EXPECT_EQ(mesh.requests(), 0) << "no path-discovery request and no read";
+  EXPECT_EQ(mesh.waysBackCount(), 0) << "a flooded login is preceded by nothing";
+  EXPECT_EQ(transactionsOf(body), 1) << "the login, and nothing to pay for after it";
+  ASSERT_EQ(mesh.sendCount(), 1);
+  EXPECT_FALSE(mesh.sends()[0].direct) << "it floods, whatever anybody holds";
+
+  const std::string data = dataOf(body);
+  EXPECT_TRUE(fake::followsShapeOf(data, fake::contract("DiscoverResult"))) << data;
+  EXPECT_NE(data.find("\"hops\":[\"8623\",\"8626\"]"), std::string::npos) << data;
+  EXPECT_NE(data.find("\"source\":\"login\""), std::string::npos) << data;
+  EXPECT_NE(data.find("\"loggedInAs\":\"guest\""), std::string::npos) << data;
+  EXPECT_NE(logOf(body).find("flooded login, for the route its reply comes back along"), std::string::npos) << body;
+}
+
+TEST_F(RunnerTest, ARouteFloodNobodyAnsweredIsOneLoginAndUnreachableAndNothingFollowsIt) {
+  mesh.setGuestPassword("something-else");  // the blank login is the silence it is meant to be
+  const std::string body = run(fake::Job(12701, "route.flood").atClass("guest").leasedUntil(kLease).withNoPath());
+
+  EXPECT_EQ(outcomeOf(body), "unreachable");
+  EXPECT_EQ(failedAtOf(body), "login");
+  EXPECT_EQ(framesOf(mesh), "login") << "one login and no second try of any shape: " << logOf(body);
+  EXPECT_EQ(mesh.logins(), 1);
+  EXPECT_EQ(mesh.requests(), 0) << "the path-discovery request is a discover's last resort, not this job's";
+  EXPECT_EQ(transactionsOf(body), 1);
+  EXPECT_EQ(dataOf(body), "{}") << "a result with no route is a discover's empty one";
+  EXPECT_EQ(logOf(body).find("the last resort"), std::string::npos) << body;
+}
+
+// `flood.unscoped never` is the day unscoped floods stop being forwarded at all, and it has
+// nothing to say here either way: there is no second flood for it to unscope, so the same one
+// packet goes out and the job ends the same.
+TEST_F(RunnerTest, UnderFloodUnscopedNeverARouteFloodIsStillTheSameOnePacket) {
+  runner.setFloodRetry(mm::UnscopedRetry::Never);
+  mesh.setGuestPassword("something-else");
+  const std::string body = run(fake::Job(12712, "route.flood").atClass("guest").leasedUntil(kLease).withNoPath());
+
+  EXPECT_EQ(outcomeOf(body), "unreachable");
+  EXPECT_EQ(framesOf(mesh), "login") << logOf(body);
+  EXPECT_EQ(mesh.logins(), 1);
+  EXPECT_EQ(transactionsOf(body), 1);
+}
+
+TEST_F(RunnerTest, ARouteFloodWhoseClaimCarriedAPathFloodsAllTheSameAndTheLogSaysThePathWasIgnored) {
+  mesh.setGuestPassword("gu3st-pass");
+  mesh.setReturnPath({0x11, 0x22}, 2);
+  const std::string body = run(fake::Job(12702, "route.flood")
+                                   .atClass("guest")
+                                   .leasedUntil(kLease)
+                                   .withGuestPassword("gu3st-pass")
+                                   .alongPath({"ef15", "f77b"}));
+
+  EXPECT_EQ(outcomeOf(body), "ok");
+  ASSERT_EQ(mesh.sendCount(), 1);
+  EXPECT_FALSE(mesh.sends()[0].direct) << "the claim's path is not used: a login along it answers another question";
+  EXPECT_EQ(framesOf(mesh), "login") << "and no way back, because there are no hops to tell one along";
+  EXPECT_NE(logOf(body).find("the claim carried a path and it is ignored"), std::string::npos) << body;
+  EXPECT_NE(dataOf(body).find("\"hops\":[\"1122\"]"), std::string::npos) << dataOf(body);
+}
+
+TEST_F(RunnerTest, ASessionHeldForTheRepeaterIsGoneAfterARouteFloodAndTheNextJobLogsInAgain) {
+  // A read opens a session; the route.flood that follows drops it - the one it was handed and the
+  // one its own login opened - so the job after it logs in afresh along its claim's path, with
+  // the way back told before that login.
+  mesh.grant(self(), mm::kPermReadOnly);
+  const std::string read = run(fake::Job(12703, "status")
+                                   .atClass("acl")
+                                   .leasedUntil(kLease)
+                                   .withAclLevel(mm::kPermReadOnly)
+                                   .alongPath({"ef15", "f77b"}));
+  ASSERT_EQ(outcomeOf(read), "ok");
+  EXPECT_NE(sessionsReport().find("1 live of"), std::string::npos) << "the read left a session: " << sessionsReport();
+
+  mesh.forgetSends();
+  mesh.setReturnPath({0x11, 0x22}, 2);
+  const std::string flood = run(fake::Job(12704, "route.flood")
+                                    .atClass("acl")
+                                    .leasedUntil(kLease)
+                                    .withAclLevel(mm::kPermReadOnly)
+                                    .withNoPath());
+  EXPECT_EQ(outcomeOf(flood), "ok");
+  EXPECT_EQ(framesOf(mesh), "login") << "it reused nothing and sent nothing else: " << logOf(flood);
+  EXPECT_NE(sessionsReport().find("0 live of"), std::string::npos)
+      << "and kept nothing, so nothing is left for the next job: " << sessionsReport();
+  EXPECT_NE(logOf(flood).find("the session is dropped"), std::string::npos) << flood;
+
+  mesh.forgetSends();
+  const std::string next = run(fake::Job(12705, "status")
+                                   .atClass("acl")
+                                   .leasedUntil(kLease)
+                                   .withAclLevel(mm::kPermReadOnly)
+                                   .alongPath({"ef15", "f77b"}));
+  EXPECT_EQ(outcomeOf(next), "ok");
+  EXPECT_EQ(framesOf(mesh), "wayback login request request")
+      << "the way back along its claim's path, then the login along it: " << logOf(next);
+}
+
+TEST_F(RunnerTest, ARouteFloodNobodyAnsweredLeavesNoSessionEither) {
+  mesh.grant(self(), mm::kPermReadOnly);
+  const std::string read = run(fake::Job(12706, "status")
+                                   .atClass("acl")
+                                   .leasedUntil(kLease)
+                                   .withAclLevel(mm::kPermReadOnly)
+                                   .alongPath({"ef15", "f77b"}));
+  ASSERT_EQ(outcomeOf(read), "ok");
+  ASSERT_NE(sessionsReport().find("1 live of"), std::string::npos) << sessionsReport();
+
+  mesh.forgetSends();
+  mesh.beSilentAlways();
+  const std::string body = run(fake::Job(12707, "route.flood")
+                                   .atClass("acl")
+                                   .leasedUntil(kLease)
+                                   .withAclLevel(mm::kPermReadOnly)
+                                   .withNoPath());
+  EXPECT_EQ(outcomeOf(body), "unreachable");
+  EXPECT_EQ(mesh.logins(), 1) << "one login, and no second try on a silence";
+  EXPECT_NE(sessionsReport().find("0 live of"), std::string::npos)
+      << "the session it was handed is gone whether the login was answered or not: " << sessionsReport();
+}
+
+TEST_F(RunnerTest, TheThreeFloodCountsAreTheSameBeforeAndAfterARouteFloodAnsweredOrNot) {
+  // The counts say whether **this board's own** unscoped try still earns its airtime
+  // (agent/FloodScope.h). A flood a survey asked for says nothing about that, so it is in none of
+  // them: the handler opens no transaction, and only a transaction's end moves a count.
+  mesh.setFloodScope("dk");
+  mesh.setGuestPassword("gu3st-pass");
+  mesh.setReturnPath({0x11, 0x22}, 2);
+  const mm::FloodCounts before = runner.floodCounts();
+  ASSERT_EQ(before.answeredScoped + before.answeredUnscoped + before.unanswered, 0u);
+
+  const std::string ok = run(fake::Job(12708, "route.flood")
+                                 .atClass("guest")
+                                 .leasedUntil(kLease)
+                                 .withGuestPassword("gu3st-pass")
+                                 .withNoPath());
+  EXPECT_EQ(outcomeOf(ok), "ok");
+  EXPECT_EQ(runner.floodCounts().answeredScoped, 0u) << "not even an answered one";
+  EXPECT_EQ(runner.floodCounts().answeredUnscoped, 0u);
+  EXPECT_EQ(runner.floodCounts().unanswered, 0u);
+
+  mesh.beSilentAlways();
+  const std::string lost = run(fake::Job(12709, "route.flood")
+                                   .atClass("guest")
+                                   .leasedUntil(kLease)
+                                   .withGuestPassword("gu3st-pass")
+                                   .withNoPath());
+  EXPECT_EQ(outcomeOf(lost), "unreachable");
+  EXPECT_EQ(runner.floodCounts().answeredScoped, 0u);
+  EXPECT_EQ(runner.floodCounts().answeredUnscoped, 0u);
+  EXPECT_EQ(runner.floodCounts().unanswered, 0u) << "and not the silence either";
+}
+
+TEST_F(RunnerTest, ARouteFloodAnsweredBelowItsClassReportsTheRouteAndIsUnauthorized) {
+  // The rest as a discover's (the contract): an `acl`-class login answered at guest says the ACL
+  // entry this exit node's key had is gone or demoted, the route is real and is reported, and the
+  // job is `unauthorized` because an admin job that followed would fail at this same login.
+  mesh.setGuestPassword("");
+  mesh.setReturnPath({0x11, 0x22}, 2);
+  const std::string body =
+      run(fake::Job(12710, "route.flood").atClass("acl").leasedUntil(kLease).withNoPath());
+
+  EXPECT_EQ(outcomeOf(body), "unauthorized");
+  EXPECT_EQ(mesh.logins(), 1);
+  EXPECT_EQ(framesOf(mesh), "login") << logOf(body);
+  const std::string data = dataOf(body);
+  EXPECT_TRUE(fake::followsShapeOf(data, fake::contract("DiscoverResult"))) << data;
+  EXPECT_NE(data.find("\"hops\":[\"1122\"]"), std::string::npos) << data;
+  EXPECT_NE(data.find("\"loggedInAs\":\"guest\""), std::string::npos) << data;
+}
+
+TEST_F(RunnerTest, ARouteFloodAnsweredWithNoRouteAtAllIsOkWithNoPathInItsResult) {
+  // A reply that taught no route: `ok` is what the contract calls an answered login, and
+  // `DiscoverResult.Path` is nullable - so the result is the tier and no `path` object at all.
+  mesh.setGuestPassword("gu3st-pass");
+  mesh.setReturnPath({}, 2);  // answered, and the reply came home with no hops to teach
+  const std::string body = run(fake::Job(12711, "route.flood")
+                                   .atClass("guest")
+                                   .leasedUntil(kLease)
+                                   .withGuestPassword("gu3st-pass")
+                                   .withNoPath());
+
+  EXPECT_EQ(outcomeOf(body), "ok");
+  EXPECT_EQ(mesh.logins(), 1);
+  const std::string data = dataOf(body);
+  EXPECT_TRUE(fake::followsShapeOf(data, fake::contract("DiscoverResult"))) << data;
+  EXPECT_EQ(data.find("\"path\""), std::string::npos) << data;
+  EXPECT_NE(data.find("\"loggedInAs\":\"guest\""), std::string::npos) << data;
+  EXPECT_NE(logOf(body).find("no route came back with its reply"), std::string::npos) << body;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3394,16 +3628,6 @@ TEST_F(RunnerTest, TheConsoleReportsReadBackWhatTheRunnerDid) {
 // its access list does not hold, forgets it when a login of that key arrives as a flood, and
 // answers along it when it holds one.
 
-// The frames of a job, in order, with the ways back among them - `mesh.frames()` as a sentence,
-// so a failure prints what went on the air rather than an index.
-std::string framesOf(const fake::FakeMesh& mesh) {
-  std::string out;
-  for (const std::string& frame : mesh.frames()) {
-    if (!out.empty()) out += " ";
-    out += frame;
-  }
-  return out;
-}
 
 TEST_F(RunnerTest, TwentyTwoNovemberTheRepliesComeBackTheWayTheRequestsWent) {
   // The read that failed: two hops from the server, and a repeater whose access list already

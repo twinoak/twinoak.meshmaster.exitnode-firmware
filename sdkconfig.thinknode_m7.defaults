@@ -1,0 +1,48 @@
+# The ESP-IDF keys that cannot be the same for every board (tasks p1.28-81 and p1.30-87).
+#
+# sdkconfig.defaults is the Arduino core's own configuration but for the TLS keys
+# tools/check-sdkconfig.py lists (README.md, *Building it*), and it is the core's **quad** build of
+# this chip: tools/sdk/esp32s3/qio_qspi/include/sdkconfig.h, which is what both Heltecs are built
+# under and what the core itself was compiled with. The ThinkNode M7's module is **octal**:
+# boards/thinknode_m7.json says "memory_type": "qio_opi" and "psram_type": "qio_opi", so this board
+# follows the core's **octal** build instead - tools/sdk/esp32s3/qio_opi/include/sdkconfig.h - and
+# the three keys below are every key on which those two configurations of the core differ.
+# tools/check-sdkconfig.py reads both of them on every build and refuses a difference this file
+# does not follow and does not excuse, so a fourth key appearing in a future core cannot be missed
+# the way the second and the third were.
+#
+# This file is applied **after** sdkconfig.defaults, for this environment alone: CMakeLists.txt
+# names the pair as SDKCONFIG_DEFAULTS and tools/pio/arduino_component.py hands it the path. So
+# not a line of what a Heltec is built under moves. tools/check-sdkconfig.py holds every key here,
+# with its reason, in BOARD_DEFAULTS.
+#
+# **Octal mode.** The ESP-IDF's own choice (components/esp32s3/Kconfig, `choice SPIRAM_MODE`) has
+# exactly two answers, and kconfgen deselects the other one. A board built quad finds no PSRAM at
+# all, so the large TLS buffers would quietly stay in the internal heap (src/platform/TlsHeap.h)
+# and `status` would say this board has none.
+CONFIG_SPIRAM_MODE_OCT=y
+#
+# **Started at boot, and not afterwards by the Arduino core.** This is the key task p1.28-81 did
+# not move, and 0.7.11's M7 could not be provisioned because of it. Octal PSRAM is sampled at both
+# clock edges, so the ESP-IDF doubles the clock the flash and the PSRAM share to 160 MHz and halves
+# the flash's divider to keep the flash at 80 (framework-espidf/components/spi_flash/esp32s3/
+# spi_timing_config.h, SPI_TIMING_PSRAM_DTR_MODE and SPI_TIMING_CORE_CLOCK_MHZ; the change itself is
+# spi_timing_enter_mspi_high_speed_mode in spi_flash_timing_tuning.c). Without this key the PSRAM
+# is started late, by the core's psramInit() inside initArduino(), and the esp_flash driver has by
+# then already copied the old divider out of SPI1's clock register and re-applies it before every
+# single read and write (esp_flash_spi_init.c, esp_flash_init_default_chip). The driver then clocks
+# the flash at twice its rate and hands back bytes that are not on it, with no error, while the
+# code keeps running because the cache is on the other SPI port and was set correctly - which is
+# exactly what a board said: `set meshmaster.token` refused, no identity saved, and `update`
+# finding no entry in a partition table it had just booted from. With the key, the PSRAM is up in
+# cpu_start.c before the driver is initialised in startup.c, and the driver takes the right divider.
+CONFIG_SPIRAM_BOOT_INIT=y
+#
+# **And a board where no PSRAM answers still boots.** CONFIG_SPIRAM_BOOT_INIT makes the ESP-IDF
+# abort() when it cannot find the module (cpu_start.c, the `Failed to init external RAM!` branch),
+# which is a board that restarts for ever and says nothing a person can act on. With this key it
+# logs one line and carries on without it; the TLS buffers then fall back to the internal heap as
+# they do on a V3, which src/platform/TlsHeap.cpp counts. The core's octal build sets it for the
+# same reason. The ESP-IDF allows it only together with the key above
+# (components/esp_hw_support/Kconfig.spiram.common, `depends on SPIRAM_BOOT_INIT`).
+CONFIG_SPIRAM_IGNORE_NOTFOUND=y

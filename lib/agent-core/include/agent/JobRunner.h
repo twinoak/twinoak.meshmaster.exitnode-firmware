@@ -56,11 +56,22 @@
 //                 restore (there is no session after it, and before it a restore would make the
 //                 command unanswerable), the session dropped
 //
-// A fourteenth and after: a type that is none of the thirteen is offered to the extension the
+// and one measures a route and reads nothing (task p1.29-86; meshmaster.dk's task p4.58-282):
+//
+//   route.flood **one** flooded login and nothing else on the air - no try along a path
+//               whatever the claim carried, no second login, no path-discovery request - in the
+//               region the payload named or this board's own, at the class the claim says. Its
+//               result is a discover's: the route the reply came back by. It keeps **nothing** -
+//               the session it opened is dropped and so is one held for that repeater before it -
+//               and its flood is in **none** of the three flood counts, because the counts say
+//               whether this board's own unscoped try still earns its airtime and a flood
+//               somebody else scoped says nothing about that
+//
+// A fifteenth and after: a type that is none of the fourteen is offered to the extension the
 // board set, if any (IJobExtension.h), before it is answered `unsupported`. The runner still owns
 // the pacing, the lease, the envelope and the log; the extension writes the data and the outcome.
 //
-// And one of the thirteen the mesh cannot carry (IMesh::supports, task p1.6-23) - a trace over a
+// And one of the fourteen the mesh cannot carry (IMesh::supports, task p1.6-23) - a trace over a
 // link that has no request for one - is `unsupported` at no transaction too, with nothing sent
 // and the job never begun on the mesh; the heartbeat did not advertise it either.
 //
@@ -260,8 +271,8 @@ class JobRunner {
   // calls as it always did, bounded by nothing.
   void setMeter(UplinkMeter* meter) { meter_ = meter; }
 
-  // The handlers compiled in beside the thirteen (IJobExtension.h), or nullptr: the Heltec sets
-  // none. The heartbeat advertises its types after the thirteen.
+  // The handlers compiled in beside the fourteen (IJobExtension.h), or nullptr: the Heltec sets
+  // none. The heartbeat advertises its types after the fourteen.
   void setExtension(IJobExtension* extension) { extension_ = extension; }
   const IJobExtension* extension() const { return extension_; }
 
@@ -570,7 +581,8 @@ class JobRunner {
   Outcome runClockSync(const ClaimedJob& job, Context& ctx, size_t& dataLen);
   Outcome runPasswordSet(const ClaimedJob& job, Context& ctx, size_t& dataLen);
   Outcome runReboot(const ClaimedJob& job, Context& ctx, size_t& dataLen);
-  // A type that is none of the thirteen, offered to the extension (IJobExtension.h).
+  Outcome runRouteFlood(const ClaimedJob& job, Context& ctx, size_t& dataLen);
+  // A type that is none of the fourteen, offered to the extension (IJobExtension.h).
   Outcome runExtension(const ClaimedJob& job, Context& ctx, size_t& dataLen);
   class ExtensionJob;
   friend class ExtensionJob;
@@ -584,8 +596,12 @@ class JobRunner {
   // The pieces of a config read.
   Outcome readRegions(const ClaimedJob& job, Context& ctx, ConfigSnapshot& snapshot);
   Outcome readAccessList(const ClaimedJob& job, Context& ctx, ConfigSnapshot& snapshot);
-  // The discover's result, from the path the mesh holds now.
-  Outcome learned(const ClaimedJob& job, Context& ctx, LoginResult from, const char* source, size_t& dataLen);
+  // The discover's result, from the path the mesh holds now - and the `route.flood`'s, which is
+  // the same record written by the same code. `keepsNothing` is that job and that job alone
+  // (task p1.29-86): the session its login opened is dropped rather than kept for the next job,
+  // so the line this writes about the session says what really happens to it.
+  Outcome learned(const ClaimedJob& job, Context& ctx, LoginResult from, const char* source, size_t& dataLen,
+                  bool keepsNothing = false);
 
   // The login material of the job's class: the password the claim carried, "" for the ACL login
   // (class acl and none) and for a guest-class job the claim carried no password for - the guest
@@ -741,6 +757,22 @@ class JobRunner {
     FloodTransaction& operator=(const FloodTransaction&) = delete;
     FloodPolicy& policy_;
   };
+  // **The scope one job named, for its one flood** (task p1.29-86). While this lives,
+  // `scopeTheNextSend` tells the mesh `FloodMode::Scoped` whatever this board's own setting is -
+  // the job asked for a region, so `flood.unscoped` and a `flood.scope` of `*` have nothing to
+  // say about it - and `describeSend` prints that region's name. The mesh is told the name by the
+  // handler, before anything goes out, and is told to **drop** it here: the name is for one
+  // flood, sent or not.
+  struct NamedFloodScope {
+    NamedFloodScope(JobRunner& runner, const char* region) : runner_(runner) { runner_.namedFloodScope_ = region; }
+    ~NamedFloodScope() {
+      runner_.namedFloodScope_ = nullptr;
+      if (runner_.mesh_ != nullptr) runner_.mesh_->scopeTheNextFloodAs(nullptr);
+    }
+    NamedFloodScope(const NamedFloodScope&) = delete;
+    NamedFloodScope& operator=(const NamedFloodScope&) = delete;
+    JobRunner& runner_;
+  };
   FloodMode scopeTheNextSend();
   void noteSend(SendResult sent, FloodMode mode);
   // The words a job's log line prints for a send: `direct`, `flood, scope dk`, `flood, unscoped`.
@@ -758,6 +790,9 @@ class JobRunner {
   SessionStore sessions_;
   // The flood scope's rule and its counts (agent/FloodScope.h, task p1.8-32).
   FloodPolicy flood_;
+  // The region the job in hand named for its one flood, or nullptr (task p1.29-86). Points into
+  // the claim, which outlives the job; `NamedFloodScope` above is what sets and clears it.
+  const char* namedFloodScope_ = nullptr;
   // The wake's ledger, or null: AgentLoop::begin lends it (setMeter).
   UplinkMeter* meter_ = nullptr;
 

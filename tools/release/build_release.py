@@ -53,8 +53,9 @@ ROLE = "exit-node"
 BAND = "868"
 MCU = "esp32s3"
 LINK = {"major": 0, "minor": 0}  # this firmware speaks no box link
-# The boards, in release.yml's matrix order. Adding one is a line here and a line in both workflows.
-BOARDS = ("heltec_v3", "heltec_v4")
+# The boards, in release.yml's matrix order. Adding one is a line here and a line in both
+# workflows - and, for the release's notes, a label in tools/release.ps1's $script:BoardLabels.
+BOARDS = ("heltec_v3", "heltec_v4", "thinknode_m7")
 FACTORY_LOAD_ADDRESS = 0x0
 
 

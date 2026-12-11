@@ -76,8 +76,8 @@ void formatRadio(float freqMHz, float bwKHz, int sf, int cr, char* out, size_t c
   std::snprintf(out, cap, "%.6f,%.1f,%d,%d", static_cast<double>(freqMHz), static_cast<double>(bwKHz), sf, cr);
 }
 
-void formatClientVersion(const char* firmwareVersion, char* out, size_t cap) {
-  std::snprintf(out, cap, "meshcore/%s", firmwareVersion != nullptr ? firmwareVersion : "");
+void formatClientVersion(const char* agentVersion, char* out, size_t cap) {
+  std::snprintf(out, cap, "meshmaster-agent/%s", agentVersion != nullptr ? agentVersion : "");
 }
 
 float packetScore(float snr, int sf, int packetLen) {

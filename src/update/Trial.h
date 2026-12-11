@@ -10,7 +10,7 @@
 // help.
 //
 //   the three     1. the mesh started;
-//                 2. the WiFi joined and the clock was set from the network;
+//                 2. the link came up and the clock was set from the network;
 //                 3. a heartbeat was answered 2xx.
 //
 //                 All three seen in that one boot and the image is marked valid - then, and at
@@ -82,8 +82,9 @@ namespace mm {
 namespace update {
 
 // How long a switched image has to show the three things, from its boot. **One constant**, and
-// the task's own figure: long enough for a cold WiFi join, an SNTP answer and a heartbeat on a
-// slow link, short enough that a board at a window with a bad image is back on the old one
+// the task's own figure: long enough for a cold WiFi join or a cable's DHCP exchange, an SNTP
+// answer and a heartbeat on a slow link, short enough that a board at a window with a bad image
+// is back on the old one
 // before anybody notices. tasks/phase-1.15/FOLLOWUPS.md carries it as a constant to settle.
 static const uint32_t kTrialMs = 10u * 60u * 1000u;
 
@@ -158,12 +159,12 @@ class BootSlots {
 };
 
 // The trial's three conditions, each a plain reading of something that already exists on the
-// board: the mesh, the WiFi and the clock, and the agent loop's heartbeat.
+// board: the mesh, the link (src/net/Link.h) and the clock, and the agent loop's heartbeat.
 class TrialConditions {
  public:
   virtual ~TrialConditions() {}
   virtual bool meshStarted() const = 0;
-  virtual bool linkAndClock() const = 0;   // WiFi joined **and** the clock set from the network
+  virtual bool linkAndClock() const = 0;   // the link up **and** the clock set from the network
   virtual bool heartbeatAnswered() const = 0;
 };
 

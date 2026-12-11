@@ -28,7 +28,7 @@ void AgentClock::begin(mesh::RTCClock& rtc) {
 
 void AgentClock::startSntp() {
   // The pool, three servers, UTC. configTzTime() stops and restarts SNTP, so calling it on every
-  // reconnect is what the arduino-esp32 core expects.
+  // new connection of the link is what the arduino-esp32 core expects.
   sntp_set_time_sync_notification_cb(&AgentClock::onSntpSync);
   configTzTime("UTC0", "0.pool.ntp.org", "1.pool.ntp.org", "2.pool.ntp.org");
   sntpStarted_ = true;
@@ -96,7 +96,7 @@ bool AgentClock::takeServerTime(uint32_t serverEpoch, int32_t& difference) {
 
 void AgentClock::describe(char* out, size_t cap) const {
   if (!hasTime()) {
-    std::snprintf(out, cap, "no time (%s)", sntpStarted_ ? "sntp has not answered" : "sntp not started, no wifi");
+    std::snprintf(out, cap, "no time (%s)", sntpStarted_ ? "sntp has not answered" : "sntp not started, no link");
     return;
   }
   char when[24];

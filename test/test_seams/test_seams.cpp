@@ -338,6 +338,51 @@ TEST(Seams, TheMeshTellsTheLibraryTheWidthItFloodsAt) {
   EXPECT_EQ(runner.find("hashSize = 1"), std::string::npos) << "the library picks no path-hash width of its own";
 }
 
+
+// **One flood in a scope a job named** (task p1.29-86). The shape of it, in one place: the seam is
+// defaulted `false` - a mesh that overrides nothing cannot send in a named scope, which is what
+// every mesh built on this library is until it implements it - the runner asks it **before**
+// anything goes on the air and reports `unsupported` on a refusal, and the name is dropped by the
+// end of the job whether the flood went out or not. The board's own implementation is held by
+// test/test_flood_scope's `Board` cases, where the arithmetic is.
+TEST(Seams, TheMeshIsAskedForOneFloodInAScopeAJobNamed) {
+  const fs::path root(PROJECT_DIR);
+  const std::string iface = readFile(root / "lib/agent-core/include/agent/IMesh.h");
+  const size_t declared = iface.find("virtual bool scopeTheNextFloodAs(const char* region) {");
+  ASSERT_NE(declared, std::string::npos) << "the seam takes a region's name and answers whether it took it";
+  EXPECT_NE(iface.find("return false;", declared), std::string::npos)
+      << "the default cannot do it, so a mesh that overrides nothing is the mesh it was";
+
+  const std::string runner = readFile(root / "lib/agent-core/src/JobRunner.cpp");
+  const size_t from = runner.find("Outcome JobRunner::runRouteFlood(const ClaimedJob& job, Context& ctx, size_t& dataLen) {");
+  ASSERT_NE(from, std::string::npos);
+  const size_t to = runner.find("\nOutcome JobRunner::", from + 1);
+  ASSERT_NE(to, std::string::npos);
+  const std::string body = runner.substr(from, to - from);
+
+  const size_t asked = body.find("if (job.hasFloodScope && !mesh_->scopeTheNextFloodAs(job.floodScope)) {");
+  const size_t refused = body.find("return Outcome::Unsupported;");
+  const size_t guard = body.find("const NamedFloodScope named(*this,");
+  const size_t login = body.find("loginOnce(job, ctx, material,");
+  ASSERT_NE(asked, std::string::npos) << "the scope is asked for through the seam and nowhere else";
+  ASSERT_NE(refused, std::string::npos);
+  ASSERT_NE(guard, std::string::npos) << "and the name is dropped by a guard, sent or not";
+  ASSERT_NE(login, std::string::npos);
+  EXPECT_LT(asked, refused) << "a scope this mesh cannot send in is answered before anything is sent";
+  EXPECT_LT(refused, login) << "and nothing goes on the air for it";
+  EXPECT_LT(guard, login) << "the guard is in place before the one send it is for";
+
+  // **No transaction.** The counts of agent/FloodScope.h are per flooded transaction, and this
+  // handler opens none: `FloodTransaction` is what reaches `end()`, which is what moves a count.
+  EXPECT_EQ(body.find("FloodTransaction"), std::string::npos)
+      << "a route.flood opens a flooded transaction: its flood would move one of the three counts";
+
+  // And the board's mesh implements it, which is what makes the Heltec a board a survey can use.
+  const std::string mesh = readFile(root / "src/mesh/AgentMesh.h");
+  EXPECT_NE(mesh.find("bool scopeTheNextFloodAs(const char* region) override;"), std::string::npos)
+      << "this board can flood in a scope it is given";
+}
+
 // The same door, asked **before** the job (task p1.10-43): the wake prices a claimed job, and the
 // price has to come from the same question the run will ask. The shape of that, in one place: the
 // new predicate is defaulted false on the interface, it is the job's own repeater key the runner
@@ -432,7 +477,7 @@ TEST(Seams, AnUnknownTypeIsOfferedToTheExtensionBeforeItIsUnsupported) {
   ASSERT_NE(canRun, std::string::npos);
   ASSERT_NE(handed, std::string::npos);
   ASSERT_NE(unsupported, std::string::npos);
-  EXPECT_LT(offered, canRun) << "the thirteen's class rules do not refuse a type the extension may run";
+  EXPECT_LT(offered, canRun) << "the fourteen's class rules do not refuse a type the extension may run";
   EXPECT_LT(handed, unsupported) << "offered before unsupported";
 
   const std::string loop = readFile(root / "lib/agent-core/src/AgentLoop.cpp");
@@ -442,12 +487,12 @@ TEST(Seams, AnUnknownTypeIsOfferedToTheExtensionBeforeItIsUnsupported) {
   const std::string build = loop.substr(hb, hbEnd - hb);
   EXPECT_NE(build.find("jobs_->extension()"), std::string::npos) << "the heartbeat appends the extension's types";
   EXPECT_NE(build.find("extension->type(i)"), std::string::npos);
-  EXPECT_LT(build.find("kJobTypes[i]"), build.find("extension->type(i)")) << "the thirteen first";
+  EXPECT_LT(build.find("kJobTypes[i]"), build.find("extension->type(i)")) << "the fourteen first";
 }
 
 // The interface says what it is (task p1.6-23). The mesh is asked what it cannot carry in the two
 // places that matter - where the advertised list is built, and before a job is begun on it - and
-// the Heltec's own mesh answers nothing of its own, so the board advertises the thirteen as it
+// the Heltec's own mesh answers nothing of its own, so the board advertises the fourteen as it
 // always did. And the two fields of MeshReply every mesh filled and nothing read are gone from
 // the interface, the board's mesh and the fake alike.
 TEST(Seams, TheMeshIsAskedWhatItCannotCarryAtTheHeartbeatAndBeforeAJobAndTheHeltecsMeshAnswersNothing) {
@@ -464,7 +509,7 @@ TEST(Seams, TheMeshIsAskedWhatItCannotCarryAtTheHeartbeatAndBeforeAJobAndTheHelt
   ASSERT_NE(hb, std::string::npos);
   const std::string build = loop.substr(hb, hbEnd - hb);
   EXPECT_NE(build.find("if (mesh_->supports(kJobTypes[i])) jobTypes_[count++] = kJobTypes[i];"), std::string::npos)
-      << "each of the thirteen is advertised only if the mesh carries it";
+      << "each of the fourteen is advertised only if the mesh carries it";
   EXPECT_NE(build.find("hb.transport = identity_->transport;"), std::string::npos) << "the transport is the identity's";
   EXPECT_EQ(build.find("\"onboard\""), std::string::npos) << "and no longer a constant of the loop's";
 
@@ -475,7 +520,7 @@ TEST(Seams, TheMeshIsAskedWhatItCannotCarryAtTheHeartbeatAndBeforeAJobAndTheHelt
   const std::string body = runner.substr(from, to - from);
   const size_t asked = body.find("if (meshDeclines(job)) {");
   const size_t begun = body.find("mesh_->beginJob(");
-  ASSERT_NE(asked, std::string::npos) << "the runner asks the mesh for one of the thirteen";
+  ASSERT_NE(asked, std::string::npos) << "the runner asks the mesh for one of the fourteen";
   ASSERT_NE(begun, std::string::npos);
   EXPECT_LT(asked, begun) << "asked before the job is begun on the mesh, so nothing is sent for a type it declined";
   EXPECT_NE(body.find("return Outcome::Unsupported;", asked), std::string::npos);

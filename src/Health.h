@@ -13,7 +13,7 @@
 //                  that is wedged, which is the one thing a board cannot talk its way out of.
 //
 //   the reboot     A wedged TLS stack usually does not hang: it fails, quickly, for ever. So the
-//                  loop counts consecutive failures against a live WiFi link and, past a bound,
+//                  loop counts consecutive failures against a live link and, past a bound,
 //                  reboots on purpose - noting *why* first. That is the cheapest thing that
 //                  works, and it is what a person would do.
 //

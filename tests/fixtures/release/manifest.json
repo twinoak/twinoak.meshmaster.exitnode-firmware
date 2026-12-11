@@ -64,6 +64,31 @@
           "load_address": "0x00000000"
         }
       ]
+    },
+    {
+      "id": "exit-node.thinknode_m7.868",
+      "role": "exit-node",
+      "board": "thinknode_m7",
+      "band": "868",
+      "mcu": "esp32s3",
+      "files": [
+        {
+          "use": "ota",
+          "name": "meshmaster-agent-thinknode_m7-v0.0.0-test.bin",
+          "format": "bin",
+          "size": 4096,
+          "sha256": "c731deb28f27e37c9371d8302cca7e59f91b7b9479a869bf12e8e5e5b472168f",
+          "load_address": "0x00010000"
+        },
+        {
+          "use": "factory",
+          "name": "meshmaster-agent-thinknode_m7-v0.0.0-test-merged.bin",
+          "format": "bin",
+          "size": 69632,
+          "sha256": "e63c68ef6d6028d4aa484c926b86ebda9f9c3498a9b171cc64209adb81228055",
+          "load_address": "0x00000000"
+        }
+      ]
     }
   ]
 }

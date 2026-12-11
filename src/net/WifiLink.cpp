@@ -105,7 +105,30 @@ void WifiLink::reconfigure() {
     LOG_I("wifi: off, wifi.ssid is unset");
     return;
   }
+  // On a board whose cable carries, a `set wifi.ssid` records the fallback and starts nothing:
+  // the choice is what starts it, when the cable cannot carry (src/net/LinkChoice.h).
+  if (!wanted_) {
+    state_ = State::Stopped;
+    LOG_I("wifi: not started, the cable carries");
+    return;
+  }
   startAttempt();
+}
+
+void WifiLink::start() {
+  if (wanted_) return;
+  wanted_ = true;
+  reconfigure();  // re-reads wifi.ssid and wifi.pass, so a key set while it was down is in force
+}
+
+void WifiLink::stop() {
+  wanted_ = false;
+  if (state_ == State::Off || state_ == State::Stopped) return;
+  WiFi.disconnect(false, false);  // the station stays in STA mode, so `wifi` can still scan
+  state_ = State::Stopped;
+  backoffMs_ = 0;
+  attempts_ = 0;
+  LOG_I("wifi: stopped");
 }
 
 void WifiLink::startAttempt() {
@@ -144,6 +167,7 @@ void WifiLink::loop() {
 
   switch (state_) {
     case State::Off:
+    case State::Stopped:
       return;
 
     case State::Connecting:
@@ -185,6 +209,10 @@ void WifiLink::describe(char* out, size_t cap) const {
   switch (state_) {
     case State::Off:
       n = std::snprintf(out, cap, "off, wifi.ssid is unset");
+      break;
+    case State::Stopped:
+      n = std::snprintf(out, cap, "stopped, %s is the fallback and the cable carries (%u connects, %u drops)", ssid_,
+                        static_cast<unsigned>(connects_), static_cast<unsigned>(drops_));
       break;
     case State::Connecting:
       n = std::snprintf(out, cap, "connecting to %s, attempt %u", ssid_, static_cast<unsigned>(attempts_));

@@ -12,10 +12,11 @@
 // library of its own - `lib/agent-core/`, reached as `<agent/...>` - and what is left under
 // `src/` is this board:
 //   agent/      the TLS client and the root it verifies against (AgentClient.h, TlsRoots.h):
-//               the WiFi end of the uplink seam, and all that is left here of agent/
+//               the board's end of the uplink seam, and all that is left here of agent/
 //   settings/   the key table (host-portable) and the NVS store
 //   console/    the line parser (host-portable) and the console that acts on it
-//   net/        WiFi with backoff, the clock (SNTP, the server as fallback), and since task
+//   net/        the link seam everything above the network holds (Link.h, task p1.28-82), WiFi
+//               with backoff behind it, the clock (SNTP, the server as fallback), and since task
 //               p1.7-27 the MQTT client the observer's broker connections run on (esp-mqtt)
 //   platform/   the Arduino-on-ESP32 end of the platform seam: millis, delay, random, the heap,
 //               the reboot for health
@@ -49,6 +50,7 @@
 
 #include "Health.h"
 #include "SerialLog.h"
+#include "StorageHealth.h"
 #include "agent/AgentClient.h"
 #include "agent/TlsRoots.h"
 #include "console/Console.h"
@@ -56,8 +58,16 @@
 #include "mesh/AgentMesh.h"
 #include "mesh/Receiver.h"
 #include "net/Clock.h"
+#include "net/Link.h"
 #include "net/MqttClient.h"
 #include "net/WifiLink.h"
+// The cable and the rule for which link carries, on a board that has a port and in no other
+// board's image (task p1.28-83): a Heltec includes neither header, so not a line of either is in
+// its translation units, let alone in its image.
+#ifdef MESHMASTER_ETH_CH390
+#include "net/EthLink.h"
+#include "net/LinkChoice.h"
+#endif
 #include "observer/Observer.h"
 #include "platform/LoopStack.h"
 #include "platform/BootChoice.h"
@@ -88,13 +98,34 @@
 extern TaskHandle_t loopTaskHandle;
 
 // ---- the objects ----------------------------------------------------------------------------
-// board, radio_driver, rtc_clock, display and user_btn come from MeshCore's variants/heltec_v3
-// (target.h); the rest is ours.
+// board, radio_driver and rtc_clock come from the variant MC_VARIANT names (target.h), and so
+// do `display` and `user_btn` on a board that has a panel - a board without one declares
+// neither, which is why everything the panel touches below is under `#ifdef DISPLAY_CLASS`
+// (task p1.28-81: the ThinkNode M7 has no display and nothing of one is in its image). The rest
+// is ours.
 
 namespace {
 
 mm::SettingsStore settings;
 mm::WifiLink wifi;
+#ifdef MESHMASTER_ETH_CH390
+// The cable, on a board that has a port (task p1.28-83): one more link behind the same seam, and
+// `the_choice` is the rule for which of the two carries - the cable whenever it can, WiFi when it
+// cannot. Neither the object nor the rule is in another board's image: the define is
+// `[env:thinknode_m7]`'s alone.
+mm::EthLink eth;
+mm::LinkChoice the_choice;
+mm::LinkFacts the_facts;  // the last reading, for the `link` line of `status`
+#endif
+// The link that carries, and the only thing above the network that anything else here reads
+// (src/net/Link.h, task p1.28-82). One link on a Heltec, and `setup()` gives it that one; task
+// p1.28-83 gives it a cable beside it and the rule for which of the two carries.
+//
+// `the_link` and not `link`, in the same habit as `the_mesh` below: POSIX declares
+// `int link(const char*, const char*)` in <unistd.h>, which Arduino.h drags in, and a global
+// called `link` is ambiguous with it in `setup()` and `loop()` - which are the two functions of
+// this file that are not inside the anonymous namespace.
+mm::CarryingLink the_link;
 mm::AgentClock agentClock;
 mm::Esp32Platform platform(agentClock);
 mm::AgentClient server;
@@ -102,7 +133,9 @@ mm::JobRunner jobs;  // the scratch every job shares is inside it (JobRunner::Sc
 mm::AgentLoop agent;
 mm::HeartbeatIdentity identity;  // what the heartbeat says about this board; refreshed on `set radio.*`
 mm::Console console;
+#ifdef DISPLAY_CLASS
 mm::Oled oled;
+#endif
 mm::Observer observer;  // the observer dialect over this board's frames (task p1.7-26) and its two broker connections (27)
 mm::MqttClient mqttSlot1;  // the clients the observer's two slots run on: esp-mqtt, one task each, verified TLS
 mm::MqttClient mqttSlot2;
@@ -153,7 +186,9 @@ mm::AgentMesh the_mesh(radio_driver, ms_clock, fast_rng, rtc_clock, packet_pool,
 IdentityStore identity_store(SPIFFS, "/identity");  // where the companion firmware keeps it
 bool radio_ok = false;
 bool identity_ok = false;
+#ifdef DISPLAY_CLASS
 bool display_ok = false;
+#endif
 
 // The identity as 64 lowercase hex, made once at boot: what the heartbeat sends as
 // companionPublicKey and what `status` prints.
@@ -192,6 +227,13 @@ LogTextOut fetchLog;
 // and its WiFi with it. `update` and `status` say so in their first lines while it is so.
 mm::TableKeeper tableKeeper;
 
+// Whether this board can keep what it is told (task p1.30-87, src/StorageHealth.h). Three things
+// can go wrong at boot - the settings do not open, the identity cannot be saved, the flash driver
+// does not read what is on the flash - and each is an error line in the log where it is found and
+// one line at the top of `status` for as long as the board runs. A board where none of them went
+// wrong prints nothing of this at all.
+mm::StorageHealth storageHealth;
+
 // The one call of `addSecondSlot` in this firmware: the console's `update slot` and the server's
 // own ask both come here, so that whichever asked, the keeper is told how it ended.
 mm::AddSlotResult addTheSecondSlot() {
@@ -206,12 +248,12 @@ mm::AddSlotResult addTheSecondSlot() {
 }
 
 // The trial's three conditions (task p1.15-60, deliverable 2), each a plain reading of something
-// this file already has: the mesh started, the WiFi joined and the clock came off the network,
+// this file already has: the mesh started, the link came up and the clock came off the network,
 // and a heartbeat was answered 2xx. Nothing is measured here that is not measured anyway.
 class TrialNow final : public mm::update::TrialConditions {
  public:
   bool meshStarted() const override { return radio_ok; }
-  bool linkAndClock() const override { return wifi.connected() && agentClock.fromNetwork(); }
+  bool linkAndClock() const override { return the_link.up() && agentClock.fromNetwork(); }
   // Since task p1.15-61 this is not simply *a heartbeat was answered*: while an ask from the
   // server is in hand it is a heartbeat that **carried `step` `proving`** and was answered 2xx,
   // which is what the server reads as *the new firmware has reached me with its token*
@@ -282,7 +324,7 @@ class AskTableNow final : public mm::update::AskTable {
 
 class AskFetchNow final : public mm::update::AskFetch {
  public:
-  bool ready() const override { return fetcherReady && server.configured() && wifi.connected(); }
+  bool ready() const override { return fetcherReady && server.configured() && the_link.up(); }
   bool start(const char* base) override { return fetcherReady && fetcher.start(base, millis()); }
   bool running() const override { return fetcher.running(); }
   const mm::update::FetchResult& result() const override { return fetcher.result(); }
@@ -417,11 +459,14 @@ void applyFloodSettings() {
 
 // `display.timeout`: how long the panel stays lit after a button press, 0 never turning it off,
 // which is the default (src/ui/Oled.h). Re-read on every `set display.*`, so no reboot is part
-// of changing it.
+// of changing it. A board with no panel does not have that key at all (task p1.28-81,
+// src/settings/Keys.h) and does not have this function either.
+#ifdef DISPLAY_CLASS
 void applyDisplaySettings() {
   const long seconds = static_cast<long>(settings.number(*mm::findKey("display.timeout")));
   oled.setTimeout(static_cast<uint32_t>(seconds < 0 ? 0 : seconds));
 }
+#endif
 
 void setUpIdentity() {
   // MeshCore's own way (examples/companion_radio/MyMesh.cpp, begin()): load /identity/_main.id,
@@ -438,7 +483,14 @@ void setUpIdentity() {
     count++;
   }
   identity_ok = identity_store.save("_main", the_mesh.self_id);
-  LOG_I("identity: created a new one%s", identity_ok ? " and saved it" : ", but it could not be saved");
+  if (identity_ok) {
+    LOG_I("identity: created a new one and saved it");
+  } else {
+    // An error, not a note: this board is somebody new after every restart, and meshmaster.dk has
+    // to be told a new key every time (task p1.30-87, deliverable 5).
+    LOG_E("identity: created a new one, but it could not be saved");
+    storageHealth.theIdentityCouldNotBeSaved();
+  }
 }
 
 void publicKeyHex(char* out, size_t cap) {
@@ -469,10 +521,65 @@ mm::platform::LoopStack readLoopStack() {
   return s;
 }
 
+#ifdef MESHMASTER_ETH_CH390
+// ---- cable first, WiFi fallback (task p1.28-83) ----------------------------------------------
+//
+// The rule is src/net/LinkChoice.h and has no hardware in it; these two functions are the whole of
+// the board's half of it. `chooseTheLink()` runs every pass, after both links have been pumped:
+// it reads four facts, asks the rule whether WiFi should be running, starts or stops it, and then
+// hands `the_link` the one that carries. A change of carrier is one log line and - through
+// `CarryingLink::use` - one more connection to everything above: the kept TLS connection goes,
+// the clock asks the network again, the observer's sessions are told.
+
+// Which link carries, and what the rule is doing about it: the `link` line of `status` and the
+// text of the log line a change prints.
+void describeCarrier(char* out, size_t cap) {
+  const mm::Link* const carrying = the_link.carrying();
+  const mm::Carrier who = carrying == nullptr
+                              ? mm::Carrier::Nothing
+                              : (carrying == static_cast<const mm::Link*>(&eth) ? mm::Carrier::Cable : mm::Carrier::Wifi);
+  char note[128];
+  the_choice.describe(the_facts, millis(), note, sizeof note);
+  std::snprintf(out, cap, "%s carries (%lu connects, %lu drops); %s", mm::LinkChoice::carrierWord(who),
+                static_cast<unsigned long>(the_link.connects()), static_cast<unsigned long>(the_link.drops()), note);
+}
+
+void chooseTheLink() {
+  the_facts.cableSettled = eth.settled();
+  the_facts.cableLink = eth.linkUp();
+  the_facts.cableAddress = eth.hasAddress();
+  the_facts.wifiConfigured = wifi.configured();
+
+  const bool wifiWanted = the_choice.decide(the_facts, millis());
+  if (wifiWanted && !wifi.running()) {
+    wifi.start();
+  } else if (!wifiWanted && wifi.running()) {
+    wifi.stop();
+  }
+
+  // After the start or the stop, so that `wifi.up()` is what it is now and not what it was: the
+  // carrier is the interface that is up, never a guess about which one a packet took.
+  const mm::Carrier want = mm::LinkChoice::carrier(eth.up(), wifi.up());
+  mm::Link* const link = want == mm::Carrier::Cable   ? static_cast<mm::Link*>(&eth)
+                         : want == mm::Carrier::Wifi  ? static_cast<mm::Link*>(&wifi)
+                                                      : nullptr;
+  if (link == the_link.carrying()) return;
+  the_link.use(link);
+  char line[224];
+  describeCarrier(line, sizeof line);
+  LOG_I("link: %s", line);
+}
+#endif  // MESHMASTER_ETH_CH390
+
 void printStatus(Stream& out) {
   // Before anything else, and for as long as it is true: this board's table sector holds no table,
   // so a restart now is a board that needs a cable (task p1.16-63, deliverable 4).
   if (tableKeeper.theSectorHoldsNoTable()) out.printf("!!        %s\r\n", tableKeeper.line());
+
+  // And, in the same place and for the same reason: this board cannot keep what it is told, so
+  // nothing further down is worth reading until it can (task p1.30-87, deliverable 5). It names
+  // which of the three went wrong; `dump` has the error line each of them printed when it did.
+  if (storageHealth.cannotStore()) out.printf("!!        %s\r\n", storageHealth.line());
 
   char line[320];
   char key[80];
@@ -514,8 +621,20 @@ void printStatus(Stream& out) {
     out.println("radio     init failed: no identity, nothing received");
   }
 
+  // A board with two links says both of them and which carries; a board with one says that one,
+  // under the `wifi` label it has always had, and prints exactly what it printed before task
+  // p1.28-83 (`docs/console.md`, *The `wifi` line of `status`*).
+#ifdef MESHMASTER_ETH_CH390
+  eth.describe(line, sizeof line);
+  out.printf("cable     %s\r\n", line);
   wifi.describe(line, sizeof line);
   out.printf("wifi      %s\r\n", line);
+  describeCarrier(line, sizeof line);
+  out.printf("link      %s\r\n", line);
+#else
+  the_link.describe(line, sizeof line);
+  out.printf("wifi      %s\r\n", line);
+#endif
   agentClock.describe(line, sizeof line);
   out.printf("time      %s\r\n", line);
   server.describe(line, sizeof line);
@@ -561,8 +680,15 @@ void printStatus(Stream& out) {
   // observer's gate from.
   server.describeUplink(line, sizeof line);
   out.printf("uplink    %s\r\n", line);
+  // `oled none` is a board that has no panel at all, in one word (task p1.28-81), where
+  // `not found` is a board that should have one and did not answer on its bus.
+#ifdef DISPLAY_CLASS
+  const char* const panel = display_ok ? (oled.isOn() ? "on" : "off") : "not found";
+#else
+  const char* const panel = "none";
+#endif
   out.printf("log       level %s, frames %s, oled %s\r\n", mm::logLevelName(mm::logLevel()), the_mesh.frameLog() ? "on" : "off",
-             display_ok ? (oled.isOn() ? "on" : "off") : "not found");
+             panel);
 }
 
 void printWifi(Stream& out) { wifi.scan(out); }
@@ -1032,11 +1158,13 @@ void pumpDuringAJob() {
   rtc_clock.tick();
   mm::healthTick();  // a thirteen-minute region load must not look like a wedged board
   console.loop();
+#ifdef DISPLAY_CLASS
   oled.loop();
+#endif
   // And the observer's queues and events (task p1.7-27): the frames heard during a long job go
   // to the brokers as they are heard, rather than piling up in a two-kilobyte queue - and what
   // the uplink's calls inside the job cost (task p1.8-31).
-  observer.setLinkUp(wifi.connected());
+  observer.setLinkUp(the_link.up());
   handUplinkToObserver();
   observer.loop();
   // And the heartbeat that fell due while the job was waiting for the budget (task 06): a claim
@@ -1088,8 +1216,10 @@ void onSettingChanged(const mm::KeyDef& key) {
     if (radio_ok) applyRadioSettings();
   } else if (std::strncmp(key.name, "log.", 4) == 0) {
     applyLogSettings();
+#ifdef DISPLAY_CLASS
   } else if (std::strncmp(key.name, "display.", 8) == 0) {
     applyDisplaySettings();
+#endif
   } else if (std::strncmp(key.name, "agc.", 4) == 0) {
     applyAgcSettings();  // the dispatcher reads the new interval on its next loop (task p1.18-66)
   } else if (std::strncmp(key.name, "flood.", 6) == 0) {
@@ -1110,7 +1240,9 @@ void onSettingChanged(const mm::KeyDef& key) {
 void onErased() {
   reported.changedHere();  // every key is back to its fallback, so the report - and its revision - moved
   applyLogSettings();
+#ifdef DISPLAY_CLASS
   applyDisplaySettings();
+#endif
   applyAgcSettings();
   applyFloodSettings();
   observer.reconfigure();
@@ -1123,6 +1255,8 @@ void onErased() {
 
 // ---- the OLED -------------------------------------------------------------------------------
 
+#ifdef DISPLAY_CLASS
+
 // The one place the display's struct is filled: every field is a plain read of an object that
 // already exists, and what the four lines *say* is src/ui/DisplayLines.cpp's, under test
 // natively. Called from Oled::render once a second - and from the job pump, which is why the
@@ -1134,7 +1268,7 @@ void fillOled(char lines[mm::Oled::kLines][mm::Oled::kCols]) {
   state.hasTime = agentClock.hasTime();
   state.nowEpoch = agentClock.now();
 
-  state.wifiConnected = wifi.connected();
+  state.wifiConnected = the_link.up();
   state.online = agent.online();
 
   state.everHeartbeated = agent.everHeartbeated();
@@ -1164,6 +1298,8 @@ void fillOled(char lines[mm::Oled::kLines][mm::Oled::kCols]) {
   mm::renderLines(state, lines);
 }
 
+#endif  // DISPLAY_CLASS
+
 }  // namespace
 
 // ---- setup and loop -------------------------------------------------------------------------
@@ -1178,13 +1314,30 @@ void setup() {
 
   mm::logBeginSerial(&clockForLog);
   if (!settings.begin()) {
-    Serial.println("error: NVS could not be opened; settings will not persist");
+    // A log line and not a bare print, so that `dump` has it: the one thing a board which cannot
+    // be provisioned has to be able to say (task p1.30-87, deliverable 5).
+    LOG_E("settings: NVS could not be opened; nothing you type will be kept");
+    storageHealth.settingsCouldNotBeOpened();
   }
   applyLogSettings();
 
   Serial.println();
   LOG_I("%s", mm::firmwareString());
   LOG_I("board: %s, %s", mm::boardName(), board.getResetReasonString(board.getResetReason()));
+
+  // **Does the flash driver read what is on the flash?** (task p1.30-87, deliverable 6.) Once,
+  // here, and nothing is printed when it does: the table's sector read through the driver and read
+  // through the memory map, and a board where the two disagree has a driver clocking the flash
+  // wrongly - which is 0.7.11's ThinkNode M7, where NVS and the file system could do nothing and
+  // the code kept running because it comes through the map. It writes nothing
+  // (src/platform/PartitionTable.h).
+  {
+    const mm::MapReading reading = mm::theDriverAgreesWithTheMap(mm::partitionTableFlash());
+    if (reading.how == mm::MapAgreement::Differs) {
+      LOG_E("%s", reading.line);
+      storageHealth.theDriverDisagreesWithTheMap(reading.at);
+    }
+  }
 
   // The watchdog, and the reason this board is starting again (src/Health.h). Early, because
   // everything after it can be the thing that has to be survived.
@@ -1196,8 +1349,10 @@ void setup() {
   // (LoadProhibited at 0xc, the first frame rendered from Oled::begin before agent.begin ran).
   // Since task p1.2-09 every field fillOled reads is a plain member of an object that is already
   // constructed, so the order is no longer load-bearing - but it is still the right one.
+#ifdef DISPLAY_CLASS
   display_ok = display.begin();
   if (!display_ok) LOG_W("oled: not found");
+#endif
 
   radio_ok = radio_init();
   if (radio_ok) {
@@ -1257,12 +1412,25 @@ void setup() {
     }
   }
 
+#ifdef MESHMASTER_ETH_CH390
+  // Cable first (task p1.28-83): the fallback is down before it is ever started, so a board on a
+  // cable never joins a WiFi it does not need. `wifi.begin()` then records `wifi.ssid` and stops
+  // there, and the first pass of `chooseTheLink()` in `loop()` decides.
+  wifi.stop();
+#endif
   wifi.begin(settings);
-  server.begin(settings, agentClock, wifi, meshmaster_agent_version());
+#ifdef MESHMASTER_ETH_CH390
+  // The cable, under the board's one name (src/net/Hostname.h): `wifi.begin()` read the station
+  // MAC the name is built from, so this is the same name on both links.
+  eth.begin(wifi.hostname());
+#else
+  the_link.use(&wifi);  // the one link a Heltec has; a board with a cable chooses in loop()
+#endif
+  server.begin(settings, agentClock, the_link, meshmaster_agent_version());
   fillIdentity();
   // The runner and the loop on their three seams (agent/IMesh.h, IUplink.h, IPlatform.h):
-  // the mesh in this process, the WiFi client, and Arduino on this ESP32. The Heltec sets no job
-  // extension (IJobExtension.h).
+  // the mesh in this process, the client over whichever link carries, and Arduino on this ESP32.
+  // The Heltec sets no job extension (IJobExtension.h).
   jobs.begin(the_mesh, server, platform, &pumpDuringAJob);
   // The flood scope, before any job can put a packet on the air: the mesh's key and the runner's
   // rule (task p1.8-32).
@@ -1322,10 +1490,12 @@ void setup() {
     agent.setSettingsProvider(&reported, &settingsAskKeys, settingsBody, sizeof settingsBody);
   }
   if (!server.configured()) LOG_I("server: not configured; set meshmaster.token (meshmaster.url is https://meshmaster.dk unless set)");
+#ifdef DISPLAY_CLASS
   if (display_ok) {
     applyDisplaySettings();  // `display.timeout`, before the first frame starts its clock
     oled.begin(&display, &user_btn, &fillOled);  // the first frame, now that its sources exist
   }
+#endif
 
   mm::ConsoleHost host = {&printStatus,  &printMesh,    &printServer, &printJobs,
                           &printSessions, &printErrors,  &printReboots, &printDump,
@@ -1367,10 +1537,19 @@ void loop() {
   mm::healthTick();
   if (radio_ok) the_mesh.loop();
   rtc_clock.tick();
+#ifdef MESHMASTER_ETH_CH390
+  eth.loop();
+#endif
   wifi.loop();
+#ifdef MESHMASTER_ETH_CH390
+  // Cable first, WiFi fallback: both links have had their pass, so the rule can be asked and the
+  // one that carries handed over (src/net/LinkChoice.h, task p1.28-83).
+  chooseTheLink();
+#endif
+  the_link.loop();  // the carrying link reads the link under it: the counts and the edge below
   agentClock.loop();
 
-  if (wifi.takeConnectedEdge()) {
+  if (the_link.takeConnectedEdge()) {
     agentClock.startSntp();
     agent.onLinkUp();
   }
@@ -1383,12 +1562,14 @@ void loop() {
   // on tasks of their own). The uplink comes first: a call of its that failed for want of memory,
   // or dipped the heap under the floor, takes the highest slot down for ten minutes
   // (src/observer/Connection.h).
-  observer.setLinkUp(wifi.connected());
+  observer.setLinkUp(the_link.up());
   handUplinkToObserver();
   observer.loop();
 
   console.loop();
+#ifdef DISPLAY_CLASS
   oled.loop();
+#endif
 
   // The old partition table, once a minute, while the sector holds none (task p1.16-63). It does
   // nothing at all otherwise, and the first write that holds ends it for good: a board whose table

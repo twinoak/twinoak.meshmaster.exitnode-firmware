@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import configparser
 import os
+import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -280,17 +281,54 @@ def describe(parts: list[Partition]) -> str:
 # ---- where the inputs come from --------------------------------------------------------------
 
 
-def csv_for_env(ini: Path, env: str) -> Path:
+def _option_for_env(ini: Path, env: str, option: str) -> str | None:
+    """An option of [env:<env>], or of the section it extends, as written (no interpolation)."""
     cfg = configparser.ConfigParser(interpolation=None, strict=False, inline_comment_prefixes=(";",))
     cfg.read(ini, encoding="utf-8")
     section = f"env:{env}"
     seen: set[str] = set()
     while section in cfg and section not in seen:
         seen.add(section)
-        if cfg.has_option(section, "board_build.partitions"):
-            return ini.parent / cfg.get(section, "board_build.partitions").strip()
+        if cfg.has_option(section, option):
+            return cfg.get(section, option)
         section = cfg.get(section, "extends", fallback="").strip()
-    raise TableError(f"[env:{env}] in {ini.name} names no board_build.partitions - the framework's default would be built")
+    return None
+
+
+def csv_for_env(ini: Path, env: str) -> Path:
+    named = _option_for_env(ini, env, "board_build.partitions")
+    if named is None:
+        raise TableError(f"[env:{env}] in {ini.name} names no board_build.partitions - the framework's default would be built")
+    return ini.parent / named.strip()
+
+
+def table_define_for_env(ini: Path, env: str, csv: Path) -> str:
+    """The environment's MESHMASTER_PARTITION_TABLE_MB, held against the csv it names.
+
+    src/platform/TableBytes.h picks which pair of partition tables an image carries as bytes from
+    that define and not from a board name (task p1.28-81), so the define and
+    ``board_build.partitions`` have to say the same flash size. A board whose two lines disagree
+    would carry the bytes of another board's table and write them into its own table sector on
+    `update slot`, which is a board that does not boot - so the two are held here, in CI, on
+    every build of every board."""
+    flags = _option_for_env(ini, env, "build_flags") or ""
+    found = re.findall(r"-D\s*MESHMASTER_PARTITION_TABLE_MB=(\d+)", flags)
+    if not found:
+        raise TableError(
+            f"[env:{env}] in {ini.name} passes no -D MESHMASTER_PARTITION_TABLE_MB: "
+            f"src/platform/TableBytes.h would carry every board's tables and the build would not link"
+        )
+    said = found[-1]
+    # 8MB -> 8. The csv's name is where the flash size is written down, by the file it is.
+    m = re.search(r"_(\d+)MB", csv.name)
+    if m is None:
+        raise TableError(f"{csv.name}: its name does not say a flash size, so the define cannot be held against it")
+    if said != m.group(1):
+        raise TableError(
+            f"[env:{env}] names {csv.name} but passes -D MESHMASTER_PARTITION_TABLE_MB={said}: "
+            f"the image would carry another board's partition tables as bytes (src/platform/TableBytes.h)"
+        )
+    return said
 
 
 def flash_size_of_merged(merged: Path) -> str:
@@ -419,6 +457,9 @@ def main(argv: list[str]) -> int:
         return self_test()
     try:
         csv = csv_for_env(args.ini, args.env) if args.env else args.csv
+        if args.env:
+            mb = table_define_for_env(args.ini, args.env, csv)
+            print(f"tables    -D MESHMASTER_PARTITION_TABLE_MB={mb} is the {csv.name} the environment names")
         if args.merged is not None and not args.merged.is_file():
             raise TableError(f"{args.merged}: no such merged image - run pio run -e <env> -t mergebin first")
         flash_size = args.flash_size or (flash_size_of_merged(args.merged) if args.merged else None)

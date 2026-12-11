@@ -1596,7 +1596,7 @@ struct SlotsBench {
     settings.origin = "MeshMaster-TEST";
     settings.slot[0].preset = "meshview";
     settings.slot[1].preset = secondPreset;
-    link.configure(settings, mm::observer::observerEnabled(settings, nullptr, 0), pubHex.c_str(), "meshcore/test");
+    link.configure(settings, mm::observer::observerEnabled(settings, nullptr, 0), pubHex.c_str(), "meshmaster-agent/test");
     link.setLinkUp(true);
   }
 

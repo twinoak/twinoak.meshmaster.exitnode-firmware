@@ -51,7 +51,7 @@ LIB = os.path.join(ROOT, "lib", "agent-core")
 # board's, so this runs after `pio test -e native` or after a board build.
 CANDIDATES = [
     os.path.join(ROOT, ".pio", "libdeps", env, "ArduinoJson", "src")
-    for env in ("native", "heltec_v3", "heltec_v4")
+    for env in ("native", "heltec_v3", "heltec_v4", "thinknode_m7")
 ]
 
 # What every configuration carries: a consumer's strictness, and the ESP-IDF's two.

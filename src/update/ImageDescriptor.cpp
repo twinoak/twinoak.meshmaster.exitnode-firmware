@@ -7,7 +7,7 @@
 // entry above them cannot come from two different ideas of section 4.
 //
 // **Exactly one must be in the image**, and the merged image carries the same application, so
-// exactly one is in that too. tools/check-descriptor.py holds both, for both boards, on every CI
+// exactly one is in that too. tools/check-descriptor.py holds both, for every board, on every CI
 // build, and the release gate holds them again before anything is published.
 //
 // `__attribute__((used))` keeps the compiler from dropping the array; `thisImageDescriptor()` is

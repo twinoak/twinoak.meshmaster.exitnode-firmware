@@ -53,6 +53,11 @@ namespace mm {
 // MeshCore's is a build error here, not an overrun in takeResponse() or onTraceRecv().
 static_assert(kMeshReplyDataCap >= MAX_PACKET_PAYLOAD, "agent/IMesh.h's kMeshReplyDataCap is smaller than MeshCore's MAX_PACKET_PAYLOAD");
 static_assert(kMeshPathCap >= MAX_PATH_SIZE, "agent/IMesh.h's kMeshPathCap is smaller than MeshCore's MAX_PATH_SIZE");
+// And the name a scope may be, which this file reads off `RegionEntry::name` (TransportScope.h)
+// and the library has its own copy of so that a job may carry one (task p1.29-86): one number,
+// two readings, held together here.
+static_assert(kRegionNameCap == kFloodScopeNameCap,
+              "mesh/TransportScope.h's kRegionNameCap and agent/FloodScope.h's kFloodScopeNameCap are the same line of MeshCore read twice");
 
 // A received frame as the observer (src/observer/, task p1.7-26) takes it: the bytes the radio
 // received and its numbers for them, and the packet hash MeshCore computed. Handed over at
@@ -91,6 +96,13 @@ class AgentMesh : public mesh::Mesh, public IMesh, public observer::NeighbourLin
 
   const char* floodScope() const override { return floodScope_; }
   void setFloodMode(FloodMode mode) override { floodMode_ = mode; }
+  // **One flood in a region a job named** (IMesh::scopeTheNextFloodAs, task p1.29-86): the name
+  // is taken, its transport key computed, and the **next** flood hashed under that key instead of
+  // this board's own - and the name forgotten the moment that flood is over, sent or not.
+  // `nullptr` drops one already given. `false` for a name the key table would not take, which is
+  // `*`, a private `$name`, an empty string and anything outside the firmware's name alphabet:
+  // nothing of this board's own scope is touched by either answer.
+  bool scopeTheNextFloodAs(const char* region) override;
 
   void setRing(ObservationRing* ring) override { ring_ = ring; }
   const MeshCounters& counters() const override { return counters_; }
@@ -315,6 +327,11 @@ class AgentMesh : public mesh::Mesh, public IMesh, public observer::NeighbourLin
   uint8_t floodScopeKey_[kTransportKeyBytes] = {0};
   bool floodScopeUnscoped_ = false;
   FloodMode floodMode_ = FloodMode::Scoped;
+  // The region **one** flood was given, and its key (task p1.29-86). Set by
+  // `scopeTheNextFloodAs` and cleared by the send that takes it, so there is never more than one
+  // flood between the two; the three members above are not touched by either.
+  uint8_t namedFloodScopeKey_[kTransportKeyBytes] = {0};
+  bool haveNamedFloodScope_ = false;
 
   // The observer's tap and the frame stashed for it between logRxRaw and logRx (RxFrame above).
   RxTap* tap_ = nullptr;

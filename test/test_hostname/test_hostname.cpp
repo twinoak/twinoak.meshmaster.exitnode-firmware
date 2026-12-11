@@ -50,6 +50,19 @@ namespace fs = std::filesystem;
 //   setMacAddress             any Arduino-core wrapper for one of the above, now or at a later
 //                             core
 //
+// And since task p1.28-83 the CH390 Ethernet library's own two ways, because the ThinkNode M7's
+// image links it (`liamcottle/ESP32-CH390`, platformio.ini's `[libs].ethernet`) and a field is as
+// good as a call:
+//
+//   setMACAddress             ESP32_CH390's own setter - the library's spelling of the name above,
+//                             with ETH_CMD_S_MAC_ADDR under it
+//   mac_addr                  `ch390_config_t::mac_addr`, which the driver uses instead of the
+//                             chip's when it is not all zeroes, and
+//                             `eth_ch390_config_t::custom_mac_addr`, which the first becomes
+//                             inside the library. Left alone, the driver reads
+//                             `esp_read_mac(ESP_MAC_ETH)` - the eFuse address again
+//                             (src/net/EthLink.h says what this chip derives from it)
+//
 // A raw eFuse write (`esp_efuse_write_field_blob` over MAC_FACTORY) is not listed: the pattern
 // would be a whole eFuse API rather than a MAC call, and this firmware writes no eFuse at all -
 // which the absence of `esp_efuse_write` anywhere in src/ or lib/ says on its own.
@@ -57,6 +70,7 @@ const std::vector<std::string>& macSetters() {
   static const std::vector<std::string> names = {
       "esp_base_mac_addr_set", "esp_iface_mac_addr_set", "esp_wifi_set_mac",
       "esp_netif_set_mac",     "ETH_CMD_S_MAC_ADDR",     "setMacAddress",
+      "setMACAddress",         "mac_addr",
   };
   return names;
 }
@@ -156,17 +170,31 @@ TEST(MacPolicy, ThePlantedSettersAreAllSeenAndTheReadsAreNot) {
     c << "void libraryOops() { WiFi.setMacAddress(mac); }\n";
     std::ofstream d(planted / "src" / "Innocent.cpp");
     d << "void fine() { esp_efuse_mac_get_default(mac); }\n";
+    // The CH390 library's two, as a file of ours might reach for them (task p1.28-83).
+    std::ofstream e(planted / "src" / "net" / "EthRogue.cpp");
+    e << "void cableOops() { CH390.setMACAddress(mac); }\n"
+      << "void alsoCableOops() { std::memcpy(cfg.mac_addr, mac, 6); }\n"
+      << "void andThisOne() { ch390.custom_mac_addr = mac; }\n"
+      << "void butThisIsARead() { esp_read_mac(mac, ESP_MAC_ETH); }\n";
   }
 
   int scanned = 0;
   const std::vector<std::string> hits = macSettersUnder(planted, {"src", "lib"}, scanned);
-  EXPECT_EQ(4, scanned);
+  EXPECT_EQ(5, scanned);
+  // `mac_addr` is deliberately the broadest of the patterns - a field, not a call - and the two
+  // ESP-IDF setters whose names end `_mac_addr_set` contain it, so a line can be reported twice.
+  // That is the right way round: a walk that reported a setter under one name only would be the
+  // one to worry about.
   const std::vector<std::string> want = {
       "lib/agent-core/src/Else.cpp:1: setMacAddress",
+      "src/net/EthRogue.cpp:1: setMACAddress",
+      "src/net/EthRogue.cpp:2: mac_addr",
+      "src/net/EthRogue.cpp:3: mac_addr",
       "src/net/Rogue.cpp:1: esp_base_mac_addr_set",
+      "src/net/Rogue.cpp:1: mac_addr",
       "src/net/Rogue.cpp:2: esp_wifi_set_mac",
   };
-  EXPECT_EQ(want, hits) << "the walk must see every planted setter and leave the three reads alone";
+  EXPECT_EQ(want, hits) << "the walk must see every planted setter and leave the four reads alone";
 
   fs::remove_all(planted);
 }
@@ -297,7 +325,36 @@ TEST(TheName, IsOnTheWifiLineOfStatusBesideTheMac) {
   // One suffix, written once after the switch, so that no state's line is the one that forgets it
   // - and all four states are still in there to carry it.
   EXPECT_EQ(1u, occurrences(body, ", mac %s, name %s"));
-  EXPECT_EQ(4u, occurrences(body, "case State::"));
+  // Five states since task p1.28-83: `Stopped` is a board whose cable carries, so its WiFi is
+  // deliberately down - and that line is read in a router's lease list exactly like the others.
+  EXPECT_EQ(5u, occurrences(body, "case State::"));
+}
+
+// And the cable's line says the same two things, in its own words: the port's own address - which
+// is not the station's - and the board's one name (task p1.28-83). `status` prints both lines on a
+// board with two links, and a board with one port prints exactly what it printed.
+TEST(TheName, IsOnTheCableLineOfStatusBesideThePortsOwnMac) {
+  const std::string text = fileText("src/net/EthLink.cpp");
+  ASSERT_FALSE(text.empty()) << "src/net/EthLink.cpp could not be read";
+  const std::string body = functionBody(text, "\nvoid EthLink::describe(char* out, size_t cap) const {");
+  ASSERT_FALSE(body.empty()) << "src/net/EthLink.cpp has no EthLink::describe()";
+  EXPECT_NE(std::string::npos, body.find("macText_"));
+  EXPECT_NE(std::string::npos, body.find("hostname_"));
+  EXPECT_EQ(1u, occurrences(body, ", mac %s, name %s"));
+
+  // The port's address is read from the eFuse and never chosen, and the name is handed in - the
+  // station's name, so that one board is one name in a router's list whichever link it came in on.
+  const std::string begin = functionBody(text, "\nvoid EthLink::begin(const char* hostname) {");
+  ASSERT_FALSE(begin.empty()) << "src/net/EthLink.cpp has no EthLink::begin(const char*)";
+  EXPECT_NE(std::string::npos, begin.find("esp_read_mac(mac, ESP_MAC_ETH)"));
+  EXPECT_NE(std::string::npos, begin.find("macToText("));
+  EXPECT_NE(std::string::npos, begin.find("CH390.setHostname(hostname_)"));
+  EXPECT_EQ(std::string::npos, begin.find("hostnameFromMac(")) << "the cable does not make a second name";
+
+  // And src/main.cpp hands it the WiFi link's, which is the one built from the station MAC.
+  const std::string main = fileText("src/main.cpp");
+  ASSERT_FALSE(main.empty());
+  EXPECT_NE(std::string::npos, main.find("eth.begin(wifi.hostname());"));
 }
 
 int main(int argc, char** argv) {

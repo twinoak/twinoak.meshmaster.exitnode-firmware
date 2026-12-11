@@ -32,6 +32,12 @@
 // which is why they belong in one file a person can read in a minute, beside the one that writes
 // the slot and the one that writes the table. `nvs_flash_erase` is still in no file at all.
 //
+// **Task p1.30-87 added two reading calls to the same rail**, and no fourth file. A ThinkNode M7
+// on 0.7.11 had a flash driver that returned bytes which were not on the flash, so the firmware
+// now reads the table's sector a second time through the memory map and compares the two; mapping
+// a page is reading, but the address is one this firmware picks rather than a partition the
+// ESP-IDF bounds, so the map and the unmap belong in the same one file the sector does.
+//
 // Task p1.16-64 gave the console a second way to change the boot choice - `update back` - and
 // **added no caller**: it goes through the same `BootSlots::bootOther()` seam `update apply` does,
 // so the three files below are still the three, and this test is what says so.
@@ -78,6 +84,12 @@ const std::vector<Forbidden>& forbidden() {
       // the rom routines the ESP-IDF's own guard does not even cover
       {"esp_rom_spiflash_erase", kTheFlashFile},
       {"esp_rom_spiflash_write", kTheFlashFile},
+      // and the other way to the flash, which reads but is still a raw address this firmware
+      // chooses rather than a partition the ESP-IDF bounds: the memory map (task p1.30-87, the
+      // check that holds the driver against it). One file picks the page, as one file picks the
+      // sector, and the mapping is released in the same function that made it.
+      {"spi_flash_mmap", kTheFlashFile},
+      {"spi_flash_munmap", kTheFlashFile},
       // by partition rather than by address: src/platform/OtaSlot.cpp erases the first sector of
       // the slot that is not running, which is how a refused image is made unbootable
       {"esp_partition_erase_range", kTheSlotFile},
