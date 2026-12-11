@@ -51,6 +51,17 @@ class TableFlash {
   virtual bool read(size_t at, unsigned char* into, size_t len) = 0;
   virtual bool eraseSector() = 0;
   virtual bool write(size_t at, const unsigned char* from, size_t len) = 0;
+  // The same bytes, by the **other** way to the flash: not the driver's own transfers but the
+  // memory map the processor fetches its instructions and constants through (task p1.30-87). The
+  // one implementation that touches a board does it for the one sector, as `read` does, and
+  // nothing here can write. False is "this platform has no second way", and then nothing at all
+  // is claimed - which is what the default is for and what a host test may leave as it is.
+  virtual bool readThroughTheMap(size_t at, unsigned char* into, size_t len) {
+    (void)at;
+    (void)into;
+    (void)len;
+    return false;
+  }
 };
 
 enum class TableKind : unsigned char { One, Two, Other };
@@ -73,6 +84,38 @@ struct TableReading {
 // One pass over the sector, in chunks: the word, and the two application slots when the table
 // parses. `oneSlotTable` is this board's kTableBytesLen of "the table boards hold today".
 TableReading readTable(TableFlash& flash, const unsigned char* oneSlotTable);
+
+// **Does the flash driver read what is on the flash?** (task p1.30-87, deliverable 6.)
+//
+// 0.7.11's image for a ThinkNode M7 was built with octal PSRAM started late, and the flash driver
+// was left clocking the flash at twice its rate: `readTable` read the sector at 0x8000, was told
+// the read had succeeded, and found no entry in it - on a board that had booted from that table.
+// Nothing said so, because a flash read has no checksum and the code itself kept running: the
+// processor fetches through the memory map, which was configured correctly, and only the driver's
+// own transfers were wrong. NVS and the file system are what go through the driver, so a board in
+// that state can do nothing but talk.
+//
+// This is the one check that names it: the table's sector read both ways and compared. It is the
+// right sector to use because it is the one place both ways can read without owning anything -
+// every board has a table there, it is the same bytes at every boot, and nothing of this writes.
+// Once at boot is enough: the clock is set before the first line is printed and does not move.
+enum class MapAgreement : unsigned char {
+  NotChecked = 0,  // one of the two reads did not happen: nothing is claimed
+  Agrees = 1,      // the same bytes both ways, which is a healthy board and is printed nowhere
+  Differs = 2,     // they are not the same bytes, and this board cannot store
+};
+
+struct MapReading {
+  MapAgreement how = MapAgreement::NotChecked;
+  size_t at = 0;                  // Differs: the first byte of the sector the two disagree about
+  unsigned char fromDriver = 0;   // and what each way read there
+  unsigned char fromMap = 0;
+  char line[200] = {0};           // Differs: the one line for the log; "" otherwise
+};
+
+// Reads the sector twice, once each way, in chunks, and compares. It erases nothing and writes
+// nothing - `flash.read` and `flash.readThroughTheMap` are the only two calls it makes.
+MapReading theDriverAgreesWithTheMap(TableFlash& flash);
 
 // How a write of the table ended, and there is no fourth (task p1.16-63). Two of the three leave a
 // board that boots; the third is the one that must not lose power.

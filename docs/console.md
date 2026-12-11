@@ -171,6 +171,36 @@ kept connection that turns out dead when a request goes over it is
 `uplink: the kept connection was dead under the request; reopened inside the
 call`, and the call is answered on the new connection: nothing the loop sees.
 
+### The `!!` lines of `status`, and a board that cannot store
+
+Two things put a line at the very top of `status`, above `firmware`, marked
+`!!`. Both stay for as long as the firmware runs, because neither can come
+right by itself, and a board with neither of them prints no such line at all.
+
+```
+!!        the sector holds no table ...
+!!        cannot store: NVS could not be opened - nothing you type will be kept
+```
+
+The **first** is the partition table's own sector holding neither table, which
+only `update slot` can bring about and which `update` prints too — see that
+command above.
+
+The **second** is a board that **cannot keep what it is told**, and it names
+which of three things went wrong. Any of them means the same thing to whoever
+is at the window: nothing typed will be kept, the token included.
+
+| in the line | what it is |
+|---|---|
+| `NVS could not be opened` | the settings store did not open at boot. Every `set` is refused in a sentence of its own (`error: <key> could not be stored in NVS`) and every key reads its built-in default |
+| `the identity could not be saved` | the radio made a key and the file system would not keep it, so this board is somebody new after every restart and meshmaster.dk sees a new exit node each time |
+| `the flash driver and the memory map disagree at byte 0x0NN of the table's sector` | **the fault under the other two.** The firmware reads its own partition table twice at boot — once the way the ESP-IDF's flash driver reads it, once through the memory map the processor fetches its own code through — and the two are not the same bytes. The driver is reading the flash at the wrong clock and hands back bytes that are not on it, with no error; the board still runs, because code comes through the map. This is what 0.7.11's ThinkNode M7 did, and what it did not say |
+
+Each of the three is an **error line in the log** where it was found, so `dump`
+has all of them and the order they happened in; the line above is the summary
+`status` prints afterwards. A board that can store prints neither the line nor
+the log lines, and `status` is exactly what it always was.
+
 ### The `radio` and `frames` lines of `status`
 
 ```

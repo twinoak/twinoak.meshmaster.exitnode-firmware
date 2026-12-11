@@ -50,6 +50,7 @@
 
 #include "Health.h"
 #include "SerialLog.h"
+#include "StorageHealth.h"
 #include "agent/AgentClient.h"
 #include "agent/TlsRoots.h"
 #include "console/Console.h"
@@ -225,6 +226,13 @@ LogTextOut fetchLog;
 // board that reboots before one holds needs a merged image over USB and loses its key, its token
 // and its WiFi with it. `update` and `status` say so in their first lines while it is so.
 mm::TableKeeper tableKeeper;
+
+// Whether this board can keep what it is told (task p1.30-87, src/StorageHealth.h). Three things
+// can go wrong at boot - the settings do not open, the identity cannot be saved, the flash driver
+// does not read what is on the flash - and each is an error line in the log where it is found and
+// one line at the top of `status` for as long as the board runs. A board where none of them went
+// wrong prints nothing of this at all.
+mm::StorageHealth storageHealth;
 
 // The one call of `addSecondSlot` in this firmware: the console's `update slot` and the server's
 // own ask both come here, so that whichever asked, the keeper is told how it ended.
@@ -475,7 +483,14 @@ void setUpIdentity() {
     count++;
   }
   identity_ok = identity_store.save("_main", the_mesh.self_id);
-  LOG_I("identity: created a new one%s", identity_ok ? " and saved it" : ", but it could not be saved");
+  if (identity_ok) {
+    LOG_I("identity: created a new one and saved it");
+  } else {
+    // An error, not a note: this board is somebody new after every restart, and meshmaster.dk has
+    // to be told a new key every time (task p1.30-87, deliverable 5).
+    LOG_E("identity: created a new one, but it could not be saved");
+    storageHealth.theIdentityCouldNotBeSaved();
+  }
 }
 
 void publicKeyHex(char* out, size_t cap) {
@@ -560,6 +575,11 @@ void printStatus(Stream& out) {
   // Before anything else, and for as long as it is true: this board's table sector holds no table,
   // so a restart now is a board that needs a cable (task p1.16-63, deliverable 4).
   if (tableKeeper.theSectorHoldsNoTable()) out.printf("!!        %s\r\n", tableKeeper.line());
+
+  // And, in the same place and for the same reason: this board cannot keep what it is told, so
+  // nothing further down is worth reading until it can (task p1.30-87, deliverable 5). It names
+  // which of the three went wrong; `dump` has the error line each of them printed when it did.
+  if (storageHealth.cannotStore()) out.printf("!!        %s\r\n", storageHealth.line());
 
   char line[320];
   char key[80];
@@ -1294,13 +1314,30 @@ void setup() {
 
   mm::logBeginSerial(&clockForLog);
   if (!settings.begin()) {
-    Serial.println("error: NVS could not be opened; settings will not persist");
+    // A log line and not a bare print, so that `dump` has it: the one thing a board which cannot
+    // be provisioned has to be able to say (task p1.30-87, deliverable 5).
+    LOG_E("settings: NVS could not be opened; nothing you type will be kept");
+    storageHealth.settingsCouldNotBeOpened();
   }
   applyLogSettings();
 
   Serial.println();
   LOG_I("%s", mm::firmwareString());
   LOG_I("board: %s, %s", mm::boardName(), board.getResetReasonString(board.getResetReason()));
+
+  // **Does the flash driver read what is on the flash?** (task p1.30-87, deliverable 6.) Once,
+  // here, and nothing is printed when it does: the table's sector read through the driver and read
+  // through the memory map, and a board where the two disagree has a driver clocking the flash
+  // wrongly - which is 0.7.11's ThinkNode M7, where NVS and the file system could do nothing and
+  // the code kept running because it comes through the map. It writes nothing
+  // (src/platform/PartitionTable.h).
+  {
+    const mm::MapReading reading = mm::theDriverAgreesWithTheMap(mm::partitionTableFlash());
+    if (reading.how == mm::MapAgreement::Differs) {
+      LOG_E("%s", reading.line);
+      storageHealth.theDriverDisagreesWithTheMap(reading.at);
+    }
+  }
 
   // The watchdog, and the reason this board is starting again (src/Health.h). Early, because
   // everything after it can be the thing that has to be survived.
