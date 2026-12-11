@@ -30,7 +30,7 @@
 //   route        "D" for a direct route, "F" for everything else          MQTTMessageBuilder.cpp:541, getRouteTypeString :597-604
 //   payload_len  the payload's length, as a string                        MQTTMessageBuilder.cpp:560; :295,307
 //   raw          the whole frame as uppercase hex                         MQTTMessageBuilder.cpp:534-537
-//   origin_id    the node's public key, 64 uppercase hex                  examples/simple_repeater/MyMesh.cpp:1222-1226
+//   origin_id    the node's public key, 64 uppercase hex                  examples/simple_repeater/MyMesh.cpp:1358-1362
 //   SNR          "%.1f" of the radio's SNR; left out when unknown         MQTTPayloadBuilder.cpp:311-317
 //   RSSI         "%d" of the radio's RSSI, truncated; left out when unknown   :318-321 (the float arrives through an int parameter)
 //   score        "%d" of (int)(score * 1000); left out when unknown       :322-325
@@ -47,7 +47,7 @@
 //   firmware_version  the firmware's version string                                                  :1229
 //                     **This firmware's own since task p1.28-85, not the observer firmware's**: the
 //                     MeshCore a stock build of the pin names itself, mm::meshcoreVersion() -
-//                     "v1.18.0-81dbae5" - because that is what the *Firmware* column on these maps
+//                     "v1.19.0-a292187" - because that is what the *Firmware* column on these maps
 //                     holds for every other observer, and this board's radio firmware is the one it
 //                     is built from. The agent's own line stays `status`'s and the boot's.
 //   radio             "%.6f,%.1f,%d,%d" of freq (MHz, a float), bw (kHz, a float), sf, cr            MQTTBridge.cpp:4061-4062
@@ -63,13 +63,13 @@
 //     mqtt_connect_failures, mqtt_slots_breaker (each when > 0) - integers, in this order
 //
 // How the two computed numbers are made, read at the MeshCore pin this firmware builds against
-// (81dbae59, companion-v1.18.0), which is also what the observer branch does:
+// (a2921870, companion-v1.19.0), which is also what the observer branch does:
 //
 //   hash    SHA-256 over the payload type byte, then - for a TRACE only - the two bytes of
 //           path_len (a uint16_t, Packet.h:47), then the payload; the first eight bytes of the
 //           digest. mesh::Packet::calculatePacketHash, src/Packet.cpp:41-50. On the board the
 //           Packet computes it (AgentMesh::logRx); here it arrives as bytes.
-//   score   RadioLibWrapper::packetScoreInt(snr, sf, len), src/helpers/radiolib/RadioLibWrappers.cpp:224-242:
+//   score   RadioLibWrapper::packetScoreInt(snr, sf, len), src/helpers/radiolib/RadioLibWrappers.cpp:227-245:
 //           0 below the spreading factor's SNR threshold, else min(1, (snr - threshold) / 10 *
 //           (1 - len / 256)). The Dispatcher computes it for every received frame
 //           (src/Dispatcher.cpp:207) and hands it to logRx; packetScore() below is the same

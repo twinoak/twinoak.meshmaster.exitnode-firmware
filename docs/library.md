@@ -216,8 +216,8 @@ constexpr size_t kMeshPathCap = 64;        // MeshCore's MAX_PATH_SIZE, and the 
 constexpr size_t kMaxCliReplyLen = 160;    // agent/ReplyCodec.h: what CommonCLI writes
 ```
 
-They are MeshCore's numbers at this repository's pin (`companion-v1.18.0`,
-`81dbae59`), written as the library's own, and `MeshReply`'s buffers are sized by
+They are MeshCore's numbers at this repository's pin (`companion-v1.19.0`,
+`a2921870`), written as the library's own, and `MeshReply`'s buffers are sized by
 them. **If your mesh is a different MeshCore build, hold its numbers against
 these with a `static_assert` of your own** — this repository does it in
 `src/mesh/AgentMesh.h` — because a reply that does not fit is an overrun and not
@@ -554,7 +554,7 @@ A trace goes out and comes back along the hops it names. A reply did not.
 
 MeshCore's repeater answers a **direct** request along the `out_path` it has
 stored for that client and **floods** the reply when it has none
-(`examples/simple_repeater/MyMesh.cpp` at `81dbae59`: a login's reply ~L596–619
+(`examples/simple_repeater/MyMesh.cpp` at `a2921870`: a login's reply ~L596–619
 through `mesh::chooseReplyRoute`, a request's ~L684–697, a console reply
 ~L744–756). It stores one **only** from a PATH packet the client sends it
 (`onPeerPathRecv` ~L766–782), and a login that arrives as a flood makes it forget

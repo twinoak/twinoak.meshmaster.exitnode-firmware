@@ -58,8 +58,8 @@ struct BoardStats {
   int batteryMv = -1;
 };
 
-// Signer over the board's own identity: Ed25519 by mesh::LocalIdentity::sign (src/Identity.cpp:151-153
-// at 81dbae59), which is the call the observer firmware's JWTHelper makes.
+// Signer over the board's own identity: Ed25519 by mesh::LocalIdentity::sign (src/Identity.cpp:162-164
+// at a2921870), which is the call the observer firmware's JWTHelper makes.
 class IdentitySigner : public observer::Signer {
  public:
   void setIdentity(const mesh::LocalIdentity* id) { id_ = id; }

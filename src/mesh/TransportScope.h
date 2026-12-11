@@ -1,6 +1,6 @@
 // A hashtag region's transport key, and the transport code a packet carries in it.
 //
-// This is MeshCore's own arithmetic, read at the pin (`81dbae59`) and written here because our
+// This is MeshCore's own arithmetic, read at the pin (`a2921870`) and written here because our
 // floods are built here and not by a companion on a cable:
 //
 //   the key    `TransportKeyStore::getAutoKeyFor` (src/helpers/TransportKeyStore.cpp): a region's

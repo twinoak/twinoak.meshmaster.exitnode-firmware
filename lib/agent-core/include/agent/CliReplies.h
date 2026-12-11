@@ -1,7 +1,7 @@
 // How the firmware's CLI replies are read, on both ends (task p4-54; MeshMaster.Contracts'
 // CliReplies in twinoak/meshmaster.dk).
 //
-// CommonCLI at 81dbae59 (src/helpers/CommonCLI.cpp; since 1.18 the radio keys answer from
+// CommonCLI at a2921870 (src/helpers/CommonCLI.cpp; since 1.18 the radio keys answer from
 // src/helpers/CommonRadioPrefs.cpp, with the same words) has no status code. A `set` it took starts
 // with `OK` - `OK` for most keys (line 511, advert.interval), `OK - repeat is now OFF`/`ON`
 // (541), `OK - 50.0%` for dutycycle (CommonRadioPrefs.cpp:97); a `get` it answered starts with `> `; a value it
@@ -38,7 +38,7 @@ bool cliReplyIsHardError(const char* reply);
 // **A console reply carries no tag, so the line carries a tag of its own** (task p1.10-49).
 // `MyMesh::handleCommand` reflects an optional prefix: a line whose third character is `|` and
 // which is longer than four characters has its first three characters copied to the head of the
-// reply, and the rest is run (examples/simple_repeater/MyMesh.cpp:1235-1239 at 81dbae59, the
+// reply, and the rest is run (examples/simple_repeater/MyMesh.cpp:1371-1375 at a2921870, the
 // same four lines in `simple_room_server`, `simple_sensor` and the companion). `a7|get name` is
 // answered `a7|> Grenaa Chimney #1`. It is upstream's own feature, there for the companion
 // radio's CLI, and in the repeater since commit 1209d54d of 27 February 2025 - released in

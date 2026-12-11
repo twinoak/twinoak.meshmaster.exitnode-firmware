@@ -1,0 +1,1 @@
+**The board runs MeshCore 1.19.0.** `status` and the heartbeat now say `companion-v1.19.0` instead of `companion-v1.18.0`, and the mesh maps show this node's radio firmware as `v1.19.0-a292187`. Nothing about using the board changes; the radio stack underneath it is upstream's newest release, with its fixes to the SX1262 driver and the clock.
