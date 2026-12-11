@@ -314,13 +314,13 @@ uint32_t AgentMesh::clearMsFor(int bytes, uint8_t hops) {
 // **The way back: this job's path, reversed.**
 //
 // A direct packet is routed by the **front** of its path - `self_id.isHashMatch(pkt->path, ...)`
-// and then `removeSelfFromPath`, which shifts the rest forward (src/Mesh.cpp:88-105 at 81dbae59)
+// and then `removeSelfFromPath`, which shifts the rest forward (src/Mesh.cpp:88-105 at a2921870)
 // - so the first hash of a path is the next hop and the order is the order of travel. A **flood**
 // appends each repeater's hash at the **end** (`routeRecvPacket`, same file 344-356), so the path
 // a flood accumulates from A to B is the hops in the order it travelled them. Those two together
 // are why a repeater can store what a flooded request arrived with and answer along it
 // (`createPathReturn(sender, secret, packet->path, packet->path_len, ...)`,
-// examples/simple_repeater/MyMesh.cpp:604-606) - and why the way **out** read backwards is the
+// examples/simple_repeater/MyMesh.cpp:732-734) - and why the way **out** read backwards is the
 // way **home** read forwards.
 //
 // So the hops go out in the opposite order, at the width the path carried. A path of **no hops**
@@ -460,7 +460,7 @@ SendResult AgentMesh::dispatch(mesh::Packet* pkt, size_t clearBytes) {
 SendResult AgentMesh::sendLogin(const char* password, uint32_t& tag) {
   if (!peerSet_) return SendResult::Failed;
   // The tag, then the password's bytes - at most fifteen, as BaseChatMesh::sendLogin sends
-  // them (src/helpers/BaseChatMesh.cpp:603-622 at 81dbae59). With no password it is the four
+  // them (src/helpers/BaseChatMesh.cpp:620-639 at a2921870). With no password it is the four
   // bytes of the tag and nothing after them, which is the ACL login: `MyMesh::handleLoginReq`
   // reads data[0] of what follows the timestamp, the datagram's plaintext is zero-padded to a
   // cipher block, so the empty string arrives as the empty string and the repeater answers from
@@ -470,7 +470,7 @@ SendResult AgentMesh::sendLogin(const char* password, uint32_t& tag) {
   // **A login reply carries no tag of ours** (found by the host harness, task p1.1-08; the same
   // fix is on that branch). `handleRequest` reflects the sender's timestamp back as the reply's
   // first four bytes, but `handleLoginReq` writes the **repeater's** `getCurrentTimeUnique()` there
-  // instead (simple_repeater/MyMesh.cpp:129-131 at 81dbae59). So the timestamp below is what the
+  // instead (simple_repeater/MyMesh.cpp:129-131 at a2921870). So the timestamp below is what the
   // repeater judges a replay by and nothing else; `tag` is left 0, which is how awaitReply() is
   // told to take the next RESPONSE from this peer whatever its first four bytes - as the .NET
   // agent does, since PUSH_CODE_LOGIN_SUCCESS carries no tag either. Before this, every login
@@ -517,8 +517,8 @@ SendResult AgentMesh::sendCli(const char* text, bool sensitive, uint32_t& timest
   const size_t len = std::strlen(text);
   // Mesh::createDatagram refuses a plaintext past MAX_PACKET_PAYLOAD - MAC - (block - 1).
   if (len == 0 || len + 5u > MAX_PACKET_PAYLOAD - 16u - 15u) return SendResult::Failed;
-  // The shape BaseChatMesh::sendMessage gives a CLI line (src/helpers/BaseChatMesh.cpp:473-501
-  // at 81dbae59): the sender timestamp, a flags byte of attempt 0 and TXT_TYPE_CLI_DATA in the
+  // The shape BaseChatMesh::sendMessage gives a CLI line (src/helpers/BaseChatMesh.cpp:485-513
+  // at a2921870): the sender timestamp, a flags byte of attempt 0 and TXT_TYPE_CLI_DATA in the
   // upper bits, then the text. The repeater runs it when the timestamp is above the last it saw
   // from this key, answers nothing to an equal one, and drops a lower one as a replay. The
   // timestamp is drawn here, from the one series every tag and every line of this board come
@@ -715,7 +715,7 @@ void AgentMesh::onTraceRecv(mesh::Packet* pkt, uint32_t tag, uint32_t, uint8_t f
 
 namespace {
 // A direct send on an empty path is a zero-hop send: ROUTE_TYPE_DIRECT and path_len 0, which is
-// what Mesh's own zero-hop send sets (Mesh.cpp:717-726 at 81dbae59) - and it goes through the one
+// what Mesh's own zero-hop send sets (Mesh.cpp:717-726 at a2921870) - and it goes through the one
 // direct send this file has, so it carries no transport code (test/test_flood_scope holds that).
 const uint8_t kNoPath[1] = {0};
 }  // namespace

@@ -173,3 +173,18 @@ Open, carried forward:
   Drop the check to the same rule the server and the firmware source have -
   status, telemetry and neighbours at any login, the access list at admin -
   and add the case to the host harness's fake. Small.
+
+## From the MeshCore bump to `companion-v1.19.0` (11 December, `tasks/sync/01`)
+
+- [ ] **A console line that is not valid UTF-8 now times out instead of
+  running.** Since 1.19.0 `MyMesh::onPeerDataRecv` drops a `TXT_MSG` whose
+  payload is not valid UTF-8 followed by zero padding
+  (`mesh::isValidUtf8TextAndPadding`, `src/helpers/UTF8Helpers.h`) and counts it
+  in the new `ERR_EVENT_DIAG1` rather than answering anything at all. Every line
+  this firmware sends today is printable ASCII, so nothing is broken; but the
+  text of a `cli` job is **meshmaster.dk's**, and a password or a node name
+  carrying a byte that is not valid UTF-8 would now be reported to the server as
+  a timeout with no reason. The job runner could read the same rule before it
+  sends - the check is twenty lines of upstream's and needs no mesh - and refuse
+  such a line with words a person can act on. For the task that owns the `cli`
+  job; small.

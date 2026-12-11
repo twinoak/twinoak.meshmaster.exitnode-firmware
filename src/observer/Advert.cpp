@@ -12,7 +12,7 @@ namespace observer {
 
 namespace {
 
-// mesh::validUtf8PrefixLength, helpers/UTF8Helpers.h at 81dbae59: how many bytes of `text` are
+// mesh::validUtf8PrefixLength, helpers/UTF8Helpers.h at a2921870: how many bytes of `text` are
 // whole UTF-8 characters within `maxBytes`. AdvertDataBuilder::encodeTo cuts the name with this
 // (AdvertDataHelpers.cpp:21), so the cut here has to be the same one - `mqtt.origin` is printable
 // ASCII (src/settings/Keys.cpp), where this is a cut between characters by itself, but the rule

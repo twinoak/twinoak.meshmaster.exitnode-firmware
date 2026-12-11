@@ -33,7 +33,7 @@
 
 namespace mm {
 
-// The sizes a reply is held in. These are MeshCore's at the pin (MeshCore.h at 81dbae59:
+// The sizes a reply is held in. These are MeshCore's at the pin (MeshCore.h at a2921870:
 // MAX_PACKET_PAYLOAD 184, MAX_PATH_SIZE 64) written as the library's own numbers, and the link
 // protocol's too - LINK-PROTOCOL §6.1 caps a path at 64 bytes. AgentMesh.h asserts that
 // MeshCore's fit inside them.
@@ -59,7 +59,7 @@ struct MeshCounters {
 // **How a reply came home** (task p1.21-71): the shape of the packet it arrived in, which is
 // whether the repeater answered along a way back it holds or flooded the reply at every repeater
 // that could hear it. A repeater answers a direct request along the `out_path` it has stored for
-// that client and floods when it has none - `examples/simple_repeater/MyMesh.cpp` at 81dbae59: a
+// that client and floods when it has none - `examples/simple_repeater/MyMesh.cpp` at a2921870: a
 // login's reply ~L596-619 through `mesh::chooseReplyRoute`, a request's ~L684-697, a console
 // reply ~L744-756 - and it stores one only from a PATH packet the client sends it, which is what
 // `IMesh::tellTheWayBack()` below is.
@@ -119,7 +119,7 @@ struct MeshReply {
 // What a send came to. The words are MeshCore's MSG_SEND_* and mean the same thing.
 enum class SendResult : uint8_t { Failed, Flood, Direct };
 
-// The request types of examples/simple_repeater/MyMesh.cpp at 81dbae59 that the runner sends.
+// The request types of examples/simple_repeater/MyMesh.cpp at a2921870 that the runner sends.
 // kReqTypeGetAccessList (0x05) is beside its parser in mesh/ReplyCodec.h.
 constexpr uint8_t kReqTypeGetStatus = 0x01;
 constexpr uint8_t kReqTypeGetTelemetry = 0x03;
@@ -178,7 +178,7 @@ class IMesh {
   virtual const char* floodScope() const { return nullptr; }
 
   // Scoped or unscoped for the **next** flood, told per send and never per job (the companion's
-  // own `send_unscoped`, examples/companion_radio/MyMesh.cpp at 81dbae59). A direct send ignores
+  // own `send_unscoped`, examples/companion_radio/MyMesh.cpp at a2921870). A direct send ignores
   // it, and so does a mesh whose scope is `*` or nullptr - there is nothing to drop. The rule
   // that decides which send gets which is agent/FloodScope.h's and lives in the job runner.
   virtual void setFloodMode(FloodMode mode) { (void)mode; }
@@ -324,7 +324,7 @@ class IMesh {
   // flooded at every repeater that can hear them.
   //
   // A repeater stores a way back only from a PATH packet the client sends it (`onPeerPathRecv`,
-  // `examples/simple_repeater/MyMesh.cpp` ~L766-782 at 81dbae59), and this firmware sent none
+  // `examples/simple_repeater/MyMesh.cpp` ~L766-782 at a2921870), and this firmware sent none
   // until now: so every reply to an exit node was a flood, and a trace - which goes out and back
   // along the hops it names - said nothing about the way a reply would take. On 22 November 2026
   // a trace of TwinOak Ebeltoft through Risskov read 7 to 12 dB on all six receptions and two
@@ -364,7 +364,7 @@ class IMesh {
 
   // One CLI line as a TXT_MSG datagram of type CLI data, on the admin session. The mesh draws
   // the sender timestamp - the one the repeater judges replays by, which must be strictly above
-  // the last one it saw from this key (MyMesh::onPeerDataRecv at 81dbae59 answers an equal one
+  // the last one it saw from this key (MyMesh::onPeerDataRecv at a2921870 answers an equal one
   // with nothing and does not run the command) - from its unique-time series, puts it in the
   // packet and hands it back in `timestamp`; a retry calls again and gets a fresh one. The reply
   // is a TXT_MSG of the repeater's own and is awaited with awaitText(). `sensitive` is a line

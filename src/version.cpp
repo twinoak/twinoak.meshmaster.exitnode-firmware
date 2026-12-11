@@ -42,7 +42,7 @@ namespace {
 // MeshCore's build.sh at the pin: FIRMWARE_VERSION_STRING="${FIRMWARE_VERSION}-${COMMIT_HASH}",
 // the commit hash `git rev-parse --short HEAD`'s seven characters. FIRMWARE_VERSION is the tag's
 // version part, which its own workflow takes as everything after the tag name's last dash
-// (.github/actions/setup-build-environment/action.yml:24-38) - "v1.18.0" of "companion-v1.18.0";
+// (.github/actions/setup-build-environment/action.yml:24-38) - "v1.18.0" of "companion-v1.19.0";
 // here the prefix is stripped instead, which is the same answer for every tag of that shape and a
 // safer one for a tag that carries more dashes than upstream's do.
 constexpr char kTagPrefix[] = "companion-";
@@ -59,7 +59,7 @@ void formatMeshcoreVersion(const char* tag, const char* pin, char* out, size_t c
 }
 
 const char* meshcoreVersion() {
-  // "v1.18.0-81dbae5" is fifteen characters; the buffer is a tag's worth over that.
+  // "v1.19.0-a292187" is fifteen characters; the buffer is a tag's worth over that.
   static char composed[48];
   if (composed[0] == '\0') formatMeshcoreVersion(MESHMASTER_MESHCORE_TAG, MESHMASTER_MESHCORE_PIN, composed, sizeof composed);
   return composed;

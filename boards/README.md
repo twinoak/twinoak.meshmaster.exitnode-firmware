@@ -8,7 +8,7 @@ this repository's LF endings, which `.gitattributes` gives every text file:
 
 | File | Copied from | At |
 |---|---|---|
-| `heltec_v4.json` | `boards/heltec_v4.json` in [MeshCore](https://github.com/meshcore-dev/MeshCore) | the commit `[meshcore].pin` names in `platformio.ini` (`companion-v1.18.0`, `81dbae59`) |
+| `heltec_v4.json` | `boards/heltec_v4.json` in [MeshCore](https://github.com/meshcore-dev/MeshCore) | the commit `[meshcore].pin` names in `platformio.ini` (`companion-v1.19.0`, `a2921870`) |
 | `thinknode_m7.json` | `boards/thinknode_m7.json` in the same tree (task p1.28-81) | the same commit |
 
 Nothing here is edited: a difference between one of these files and the pinned

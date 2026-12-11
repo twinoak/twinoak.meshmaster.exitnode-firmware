@@ -9,7 +9,7 @@
 // airtime: the bytes are built into the caller's buffer, formatted into a message and forgotten.
 // Thomas's choice, 3 December: the brokers only.
 //
-// The bytes are MeshCore's at this repository's pin (81dbae59, companion-v1.18.0), read from the
+// The bytes are MeshCore's at this repository's pin (a2921870, companion-v1.19.0), read from the
 // source on disk and cited line by line, as src/observer/Frame.h reads a received frame's layout
 // and src/mesh/TransportScope.cpp computes a flood scope's code - because everything under
 // src/observer/ compiles on a host and is held there by test/test_observer, and MeshCore's own
@@ -65,7 +65,7 @@
 namespace mm {
 namespace observer {
 
-constexpr size_t kAdvertDataCap = 32;  // MeshCore.h MAX_ADVERT_DATA_SIZE at 81dbae59
+constexpr size_t kAdvertDataCap = 32;  // MeshCore.h MAX_ADVERT_DATA_SIZE at a2921870
 constexpr size_t kPublicKeySize = 32;  // MeshCore.h PUB_KEY_SIZE
 
 // AdvertDataHelpers.h:7-17. An exit node is a companion on the mesh - it hears adverts and
@@ -79,7 +79,7 @@ constexpr uint8_t kAdvertHeader = 0x11;
 
 // The `path_len` byte of a flood advert of **this** node: no hops, at the width every flood this
 // board originates goes out at. Mesh::sendFlood calls setPathHashSizeAndCount(path_hash_size, 0)
-// on every packet it floods (Mesh.cpp:637-650 at 81dbae59) and Packet.h:83 encodes that as
+// on every packet it floods (Mesh.cpp:637-650 at a2921870) and Packet.h:83 encodes that as
 // ((sz - 1) << 6) | n, so the width is the byte's top two bits plus one and the hop count its low
 // six. The width is `mm::kFloodPathHashSize` (agent/IMesh.h) - the number AgentMesh floods at,
 // never a second literal - which is two by meshmaster.dk's D-33, so this byte is 0x40 and not

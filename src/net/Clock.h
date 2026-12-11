@@ -72,7 +72,7 @@ class AgentClock : public IClock {
 // Earlier than this is not a time this firmware can have been running at: 2026-11-01T00:00:00Z,
 // the day of the task that set it (p1.8-34). It is how "no time" is told from a time, and it has
 // to sit **above MeshCore's seed**: since 1.18 (`35142a88`, #1896) ESP32RTCClock::begin seeds the
-// system clock at 1 March 2026 (RTC_TIME_MIN, src/helpers/ESP32Board.h:206-248 at 81dbae59) on
+// system clock at 1 March 2026 (RTC_TIME_MIN, src/helpers/ESP32Board.h:215-257 at a2921870) on
 // every reset that has no valid RTC backup, and restores the backup - the last time this board
 // ran at, kept in RTC_NOINIT memory across a crash, a watchdog or a brownout - when it has one.
 // At 1.17.1 the seed was 15 May 2024 and the floor was 1 January 2025; left there, a fresh

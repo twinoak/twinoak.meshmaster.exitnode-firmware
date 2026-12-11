@@ -15,11 +15,11 @@ const char* firmwareString();
 // The MeshCore commit the build is pinned at (platformio.ini's [meshcore].pin), full length.
 const char* meshcorePin();
 
-// The MeshCore release the pin names ("companion-v1.18.0"): what the heartbeat sends as
+// The MeshCore release the pin names ("companion-v1.19.0"): what the heartbeat sends as
 // `companionFirmware`, because on this board the companion firmware is the one it is built from.
 const char* meshcoreTag();
 
-// The MeshCore version a stock build of the pin names itself - "v1.18.0-81dbae5" today - which is
+// The MeshCore version a stock build of the pin names itself - "v1.19.0-a292187" today - which is
 // what the observer's status message publishes as `firmware_version` (task p1.28-85), because on
 // this board the radio's firmware is the one it is built from. MeshCore's own build.sh writes
 // "${FIRMWARE_VERSION}-${COMMIT_HASH}" (~L130-150 at the pin) from the tag's version part and

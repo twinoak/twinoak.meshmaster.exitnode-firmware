@@ -61,7 +61,7 @@ static_assert(kRegionNameCap == kFloodScopeNameCap,
 
 // A received frame as the observer (src/observer/, task p1.7-26) takes it: the bytes the radio
 // received and its numbers for them, and the packet hash MeshCore computed. Handed over at
-// logRx, which Dispatcher::checkRecv (src/Dispatcher.cpp:191-238 at 81dbae59) calls right after
+// logRx, which Dispatcher::checkRecv (src/Dispatcher.cpp:191-238 at a2921870) calls right after
 // logRxRaw for the same frame, once tryParsePacket has accepted it - so the raw bytes stashed
 // at logRxRaw and the packet at logRx are the same frame, and a frame the dispatcher refused
 // is never handed over. Nothing in it is decoded by anyone: the tap carries bytes.
@@ -123,7 +123,7 @@ class AgentMesh : public mesh::Mesh, public IMesh, public observer::NeighbourLin
   int describePath(char hops[][8], int max) const override;
 
   // The way back, as the PATH packet upstream's own clients send as their reciprocal one
-  // (src/Mesh.cpp:174-178 at 81dbae59): `createPathReturn` to the peer with the path this job
+  // (src/Mesh.cpp:174-178 at a2921870): `createPathReturn` to the peer with the path this job
   // holds reversed, sent direct along that path, through `dispatch` so that its frame is logged
   // like any other. Nothing of it is awaited - it is not a command (agent/IMesh.h).
   WayBack tellTheWayBack() override;
@@ -134,10 +134,10 @@ class AgentMesh : public mesh::Mesh, public IMesh, public observer::NeighbourLin
   SendResult sendRequest(uint8_t reqType, const uint8_t* data, uint8_t len, uint32_t& tag) override;
   // The sender timestamp is drawn here, from uniqueTime(), and handed back: the repeater runs
   // the line when it is above the last it saw from this key and answers an equal one with
-  // nothing (MyMesh::onPeerDataRecv at 81dbae59).
+  // nothing (MyMesh::onPeerDataRecv at a2921870).
   SendResult sendCli(const char* text, bool sensitive, uint32_t& timestamp) override;
   // The path-discovery request as the companion's CMD_SEND_PATH_DISCOVERY_REQ makes it
-  // (examples/companion_radio/MyMesh.cpp:1651-1679 at 81dbae59).
+  // (examples/companion_radio/MyMesh.cpp:1642-1670 at a2921870).
   SendResult sendDiscovery(uint32_t& tag) override;
   SendResult sendTrace(const uint8_t* roundTripHashes, uint8_t hashBytes, uint8_t hashSize, uint32_t& tag) override;
 
@@ -162,7 +162,7 @@ class AgentMesh : public mesh::Mesh, public IMesh, public observer::NeighbourLin
   // `busy()` is a job open at the runner (the hook, set by main.cpp to JobRunner::openJob) or a
   // peer set here; the sweep sends nothing while either holds. The node discovery is one
   // CTL_TYPE_NODE_DISCOVER_REQ for repeaters, direct on an empty path - what MeshCore's own
-  // zero-hop send does (Mesh.cpp:717-726 at 81dbae59: ROUTE_TYPE_DIRECT, path_len 0), through
+  // zero-hop send does (Mesh.cpp:717-726 at a2921870: ROUTE_TYPE_DIRECT, path_len 0), through
   // the one direct send this file has - and for `windowMs` the CTL_TYPE_NODE_DISCOVER_RESP frames
   // are let through to onControlDataRecv and put in the table. A regions request is the login's
   // anonymous datagram with the two other bytes of Neighbours.h, direct on an empty path, with
@@ -230,7 +230,7 @@ class AgentMesh : public mesh::Mesh, public IMesh, public observer::NeighbourLin
   // **The longest a repeater may hold a direct packet before it retransmits it**, as a fraction
   // of the packet's own airtime. MeshCore's repeater draws `getRNG()->nextInt(0, 5*t + 1)` with
   // `t = getEstAirtimeFor(bytes) * direct_tx_delay_factor`
-  // (examples/simple_repeater/MyMesh.cpp:551-554 at 81dbae59), and `direct_tx_delay_factor` is
+  // (examples/simple_repeater/MyMesh.cpp:679-682 at a2921870), and `direct_tx_delay_factor` is
   // **0.3** out of the box (same file:894, `d_txdelay` on the console) - so five times three
   // tenths of the airtime, which is three halves of it. A repeater whose owner set `d_txdelay`
   // higher holds it longer, and the way back then clears the hops after the login rather than
@@ -288,7 +288,7 @@ class AgentMesh : public mesh::Mesh, public IMesh, public observer::NeighbourLin
   // frame, kLoginPayloadClearBytes a login with a password, kDatagramClearBytes a `password` line.
   SendResult dispatch(mesh::Packet* pkt, size_t clearBytes = 0);
   // The one place a flood of this board goes out, scoped or not (task p1.8-32): the companion's
-  // own `sendFloodScoped` (examples/companion_radio/MyMesh.cpp ~L491-499 at 81dbae59) - code 0
+  // own `sendFloodScoped` (examples/companion_radio/MyMesh.cpp ~L491-499 at a2921870) - code 0
   // from the scope over this packet, code 1 left 0 - or `ROUTE_TYPE_FLOOD` with no codes at all
   // when the scope is `*` or this send was told `Unscoped`. A **direct** send never goes through
   // here and carries no transport code: MeshCore's `sendDirect` has no overload that takes any.

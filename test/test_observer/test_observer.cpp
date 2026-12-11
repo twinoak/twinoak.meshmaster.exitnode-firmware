@@ -936,7 +936,7 @@ TEST(Neighbours, CoreScopesGuardWouldTakeIt) {
 namespace {
 
 // The advert read back, as MeshCore's AdvertDataParser and Packet::readFrom read it
-// (AdvertDataHelpers.cpp:39-69, Packet.cpp:65-85 at 81dbae59) - written here rather than called,
+// (AdvertDataHelpers.cpp:39-69, Packet.cpp:65-85 at a2921870) - written here rather than called,
 // because this is the host and the assertions are about the bytes src/observer/Advert.cpp wrote.
 struct ReadAdvert {
   uint8_t header = 0;

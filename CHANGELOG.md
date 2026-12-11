@@ -33,7 +33,57 @@ disagree.
 
 ## v0.7.13
 
-Nothing yet.
+The sync pile's first task (`tasks/sync/01`). **The MeshCore pin moved**:
+`companion-v1.18.0` (`81dbae59`) -> **`companion-v1.19.0` (`a2921870`)**. **No
+method of any interface moved**, `kMeshReplyDataCap` and `kMeshPathCap` are 184
+and 64, and the contract fixtures' manifest commit is unmoved. The four
+questions:
+
+- **Did a method move?** **No.** Not one signature of `IMesh`, `IUplink`,
+  `IPlatform`, `IClock`, `IJobExtension`, `JobContext`, `ResultWriter`,
+  `TextOut` or `ISettingsProvider` changed, and nothing was added. The whole of
+  this entry is citations and a dependency.
+- **Did `kMeshReplyDataCap` or `kMeshPathCap` move?** **No.** `src/MeshCore.h`
+  is byte for byte the same at the new tag - `MAX_PACKET_PAYLOAD` 184,
+  `MAX_PATH_SIZE` 64, `CIPHER_MAC_SIZE` 2, `CIPHER_BLOCK_SIZE` 16 - so the two
+  caps and your `static_assert` stand, and so does the 167-byte plaintext limit
+  of `Mesh::createDatagram`.
+- **Did the fixtures' manifest commit move?** **No.** No envelope of
+  meshmaster.dk's changed, and MeshCore changed no frame this agent sends or
+  reads: the login request and its reply, a `REQ`, a `TXT_MSG` CLI line, a
+  trace, a regions request, a node discovery and an advert are all the same
+  bytes. 1.19.0 added two **new** request types, `REQ_TYPE_SUBSCRIBE` 0x08 and
+  `REQ_TYPE_UNSUBSCRIBE` 0x09, appended after `REQ_TYPE_GET_OWNER_INFO` 0x07
+  with nothing renumbered; this agent sends neither.
+- **The library's version and the MeshCore pin?** `agent-core` **0.7.13** in the
+  three manifests, against MeshCore **`companion-v1.19.0`** (`a2921870`).
+
+**What a consumer that drives a real repeater should read twice**, because none
+of it is a compile error and all of it is in `examples/simple_repeater` at the
+new tag (`docs/upstream.md` has the file-and-line reading):
+
+- **A third password, and a shared one is now transient.** `ro_password` logs a
+  key in at `PERM_ACL_READ_ONLY`; a guest or read-only login is marked
+  `shared_login`, is never written to the access list, and **no longer rewrites
+  a role the list already holds**. A login whose table is full of admins and
+  saved entries is answered with silence. An agent that logs in with the
+  **admin** password - which is what `LoginSequence` does - is a saved entry and
+  is untouched by all three.
+- **The replay counter split in two.** A `PAYLOAD_TYPE_REQ` now counts against
+  `last_req_timestamp` and a console line against `last_timestamp`, where 1.18
+  had one counter for both. Timestamps that are strictly increasing across every
+  send - which is what `AgentMesh` draws from one series - satisfy either
+  reading.
+- **A console line is checked before it is run.** A text payload that is not
+  valid UTF-8 followed by zero padding is dropped and counted in the new
+  `ERR_EVENT_DIAG1`, and a text equal to the reply the repeater last sent is
+  ignored as its own echo. A line of printable text zero-padded by the cipher
+  passes both; a command carrying a byte that is not valid UTF-8 now times out
+  rather than running.
+- **`password` and `set guest.password` can be refused**, with
+  `Error, must differ from guest and ro passwords` and
+  `Error, must differ from admin and ro passwords`. The runner reports the
+  repeater's own words, as it does for every other refusal.
 
 ## v0.7.12
 

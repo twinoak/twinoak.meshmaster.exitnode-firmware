@@ -183,7 +183,7 @@ bool JobRunner::Context::sentTag(uint32_t tag) const {
 //
 // A request goes out direct along the path the server holds. A repeater answers a direct request
 // along the `out_path` it has stored for that client and **floods** the reply when it has none
-// (examples/simple_repeater/MyMesh.cpp at 81dbae59: a login's reply 596-619 through
+// (examples/simple_repeater/MyMesh.cpp at a2921870: a login's reply 596-619 through
 // `mesh::chooseReplyRoute`, a request's 684-697, a console reply 744-756), and it stores one only
 // from a PATH packet the client sends it (`onPeerPathRecv`, 766-782). This firmware sent none, and
 // with a path from the server nothing of ours is flooded for the repeater to answer with a path
@@ -271,7 +271,7 @@ void JobRunner::noteReplyRoute(Context& ctx, const char* shape, char* how, size_
 //
 // A login reply starts with the **repeater's** clock and carries no tag of ours: `handleLoginReq`
 // writes `getCurrentTimeUnique()` into the four bytes `handleRequest` reflects the sender's
-// timestamp into (examples/simple_repeater/MyMesh.cpp at 81dbae59, lines 133-135 against 214). So
+// timestamp into (examples/simple_repeater/MyMesh.cpp at a2921870, lines 133-135 against 214). So
 // a login is awaited with tag 0 - *the next response from this peer* - and until this task
 // whatever came next was taken as the login's answer. On a job whose request had just timed out,
 // what comes next is that **request's late reply**. meshmaster.dk, 12 November 2026: every one of
@@ -306,7 +306,7 @@ void JobRunner::noteReplyRoute(Context& ctx, const char* shape, char* how, size_
 // has to hold with one that hands every response through. Nothing is lost by dropping these,
 // because **nothing of MeshCore at the pin refuses a login**: `handleLoginReq` answers
 // RESP_SERVER_LOGIN_OK or `return 0`, and so do `simple_room_server` and `simple_sensor`. The
-// companion's `PUSH_CODE_LOGIN_FAIL` (examples/companion_radio/MyMesh.cpp:716-721) is emitted for
+// companion's `PUSH_CODE_LOGIN_FAIL` (examples/companion_radio/MyMesh.cpp:703-708) is emitted for
 // exactly the response this drops - which is the .NET agent's half of the same bug.
 bool JobRunner::awaitLoginReply(const ClaimedJob& job, Context& ctx, const char* what, LoginReply& out) {
   // A bound on the drops of one wait, not on the wait itself: eight late replies while one login
@@ -844,7 +844,7 @@ Outcome JobRunner::adminSession(const ClaimedJob& job, Context& ctx) {
 //
 // The line runs on a session whose key is, at that moment, admin, and on stock firmware the
 // session *is* the ACL entry: `ClientACL::applyPermissions` writes the `ClientInfo` the login
-// filled (src/helpers/ClientACL.cpp:121-144 at 81dbae59). So once the line has run the key is at
+// filled (src/helpers/ClientACL.cpp:129-154 at a2921870). So once the line has run the key is at
 // `<level>`, and `onPeerDataRecv` runs a console line only for a sender that `isAdmin()`,
 // dropping every further line from this key without a word
 // (examples/simple_repeater/MyMesh.cpp:702). The retry of EXIT-NODES §5 is therefore
@@ -856,7 +856,7 @@ Outcome JobRunner::adminSession(const ClaimedJob& job, Context& ctx) {
 // What the line did is read back instead, with a **blank login**: this board's own key, no secret
 // at all, one transaction, and a reply that carries the entry's own permission byte
 // (`handleLoginReq`: a blank password is the ACL lookup alone, and `reply_data[7]` is
-// `client->permissions`, MyMesh.cpp:91-99 and 135-144).
+// `client->permissions`, MyMesh.cpp:104-112 and 135-144).
 //
 //   answered at the level asked for   the line ran, and its "OK" was lost: confirmed, by the
 //                                     login and not by an "OK"
@@ -1962,7 +1962,7 @@ Outcome JobRunner::runCli(const ClaimedJob& job, Context& ctx, size_t& dataLen) 
 }
 
 Outcome JobRunner::runAdvertRequest(const ClaimedJob& job, Context& ctx, size_t& dataLen) {
-  // `advert` floods (CommonCLI::handleCommand at 81dbae59, src/helpers/CommonCLI.cpp:206-209:
+  // `advert` floods (CommonCLI::handleCommand at a2921870, src/helpers/CommonCLI.cpp:206-209:
   // sendSelfAdvertisement(1500, true), answered `OK - Advert sent`), which is what refreshes
   // everyone's paths; `advert.zerohop` (202-205) reaches the direct neighbours only.
   const char* command = job.advertFlood ? "advert" : "advert.zerohop";
@@ -2033,7 +2033,7 @@ Outcome JobRunner::runPasswordSet(const ClaimedJob& job, Context& ctx, size_t& d
     return Outcome::Failed;
   }
   if (job.credential.newPasswordCut) {
-    // The firmware keeps fifteen bytes (`char password[16]` in NodePrefs at 81dbae59): a value
+    // The firmware keeps fifteen bytes (`char password[16]` in NodePrefs at a2921870): a value
     // it would cut is a lock-out, because the server would store what was sent and the repeater
     // what it kept.
     g_log.add("the new password is longer than %u bytes and the firmware keeps %u: nothing is sent, because a cut-off "
@@ -2050,7 +2050,7 @@ Outcome JobRunner::runPasswordSet(const ClaimedJob& job, Context& ctx, size_t& d
 
   // The command line as bytes - prefix and secret - built right before the send and wiped right
   // after it; the log names the command without its value, and the frame log stars the body
-  // (`sensitive`). `password <new>` is CommonCLI.cpp:267-272 (admin), `set guest.password <new>`
+  // (`sensitive`). `password <new>` is CommonCLI.cpp:269-280 (admin), `set guest.password <new>`
   // is handleSetCmd at 513-516 (guest); the first echoes what it stored, `password now: …`.
   const bool admin = job.passwordField == PasswordField::Admin;
   const char* what = admin ? "cli 'password <new>'" : "cli 'set guest.password <new>'";

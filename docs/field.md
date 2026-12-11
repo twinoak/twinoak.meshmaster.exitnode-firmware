@@ -715,7 +715,7 @@ apply     switching; the board restarts now
 ... the board restarts, and the new firmware comes up ...
 [12:06:31] I update: proving: on trial for 10 min; a reset ends it and the bootloader undoes it
 > status
-firmware  meshmaster-agent 0.8.0+1a2b3c4 on MeshCore companion-v1.18.0 (81dbae59) - on trial
+firmware  meshmaster-agent 0.8.0+1a2b3c4 on MeshCore companion-v1.19.0 (a2921870) - on trial
 > update
 trial     on trial, 9 min 2 s left: mesh yes, link and clock yes, heartbeat not yet
           0.8.0+1a2b3c4, switched to from 0.7.2+4a4e791 at 2026-11-20T12:06:02Z; the bootloader undoes it if this boot does not end

@@ -5,7 +5,7 @@
 # default is `advert`, MQTTDefaults.h:69; MQTTBridge::sendPacket, MQTTBridge.cpp:3651-3671, takes
 # only an advert whose first 32 payload bytes are this node's own key). Written by hand from that
 # firmware's source, agessaman/MeshCore observer-firmware @ d664d89df66bdacc1319900a2e2d152fa31b9dc9,
-# and MeshCore at this firmware's pin, meshcore-dev/MeshCore @ 81dbae592ffad40b4212bc0b37e82b38da08f4bc.
+# and MeshCore at this firmware's pin, meshcore-dev/MeshCore @ a2921870ce519bc05db29e1a8aa6d717ba19624c.
 #
 # **What a `tx` message leaves out, and where that is written.** MQTTPayloadBuilder.cpp:159-174,
 # buildPacketMessage: SNR, RSSI and score are written inside `if (direction && strcmp(direction,
