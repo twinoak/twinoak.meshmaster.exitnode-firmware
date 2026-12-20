@@ -329,6 +329,27 @@ reset while the radio is sampling the floor again, because what MeshCore answers
 then is `0` and that is not a level (task p1.18-66,
 [`console.md`](console.md#the-radio-and-frames-lines-of-status)).
 
+**Why a board restarted, and what its cable did.** The status message also
+carries `reset_reason` — what the board called its last reset — and
+`last_reboot`, the newest reason in its RTC reboot log (`reboots` on the
+console), both strings at the top level after `repeat` and each left out when
+unknown; the log, and so `last_reboot`, is gone after a power cut. A board with a
+cable (the ThinkNode M7) adds `eth_connects`, `eth_link_losses` (the PHY lost its
+link) and `eth_address_losses` (the address went with the link still up) to
+`stats`, each since boot. All of it is this firmware's own and comes after
+everything the observer firmware writes.
+
+**Every slot down for ten minutes restarts the board.** An observer that is
+enabled, has a slot configured and has had **no** slot connected for ten minutes
+restarts itself and writes `mqtt: all N slots down M min, …` into the reboot log,
+whatever its link says (`src/observer/MqttWatchdog.h`). One slot up resets the
+count. Each such restart with no slot connected since doubles the next wait — 10,
+20, 40, then 80 minutes at most — so brokers that are away for a long time do not
+restart a board every ten minutes; the streak lives in RTC memory and goes back
+to zero the moment a slot connects, or at a power cut. It does nothing while an
+update is being fetched. The uplink's own guard (an hour and a half of
+unanswered server calls with the link up) is unchanged.
+
 ## TLS
 
 Every connection is verified; none is ever told to accept an unverified chain

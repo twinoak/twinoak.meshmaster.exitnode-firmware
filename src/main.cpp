@@ -36,6 +36,7 @@
 #include <SPIFFS.h>
 #include <esp_heap_caps.h>
 #include <esp_system.h>
+#include <esp_attr.h>
 
 #include <cinttypes>
 #include <cstdio>
@@ -74,6 +75,7 @@
 #include "net/LinkChoice.h"
 #endif
 #include "observer/Observer.h"
+#include "observer/MqttWatchdog.h"
 #include "platform/BootMarks.h"
 #include "platform/Handshakes.h"
 #include "platform/LogStorage.h"
@@ -144,6 +146,14 @@ mm::Console console;
 #ifdef DISPLAY_CLASS
 mm::Oled oled;
 #endif
+// The observer's all-slots-down guard (src/observer/MqttWatchdog.h) and the streak of its own
+// restarts with no slot connected since, kept in RTC memory so that it survives the restart it
+// counts and a power cut clears it. A magic of its own: Health.cpp's RtcLog is not touched.
+mm::observer::MqttWatchdog mqttWatchdog;
+RTC_NOINIT_ATTR uint32_t g_mqttWatchdogMagic;
+RTC_NOINIT_ATTR uint32_t g_mqttWatchdogStreak;
+constexpr uint32_t kMqttWatchdogMagic = 0x6D6D7701;  // "mmw" and a version
+
 mm::Observer observer;  // the observer dialect over this board's frames (task p1.7-26) and its two broker connections (27)
 mm::MqttClient mqttSlot1;  // the clients the observer's two slots run on: esp-mqtt, one task each, verified TLS
 mm::MqttClient mqttSlot2;
@@ -464,7 +474,42 @@ void watchSlotStacks() {
 // (variants/heltec_v3/HeltecV3Board.h:53, variants/heltec_v4/HeltecV4Board.cpp:43 at the pin), and
 // a board on USB with nothing on that pin reads noise, which is left out below a volt: this
 // firmware's own line, since the observer firmware publishes whatever the ADC says.
+// Every slot down for ten minutes (twenty, forty, eighty after restarts of its own with no slot
+// since): the board restarts, having written why (src/observer/MqttWatchdog.h). Not while an
+// update is being fetched, which has the network for itself and its own way of ending.
+void watchTheBrokers() {
+  if (fetcher.running()) return;
+  const uint32_t now = millis();
+  const bool fire = mqttWatchdog.step(now, observer.enabled(), observer.slotsConfigured(), observer.slotsConnected());
+  if (mqttWatchdog.takeStreakCleared()) g_mqttWatchdogStreak = 0;
+  if (!fire) return;
+  // Longer than the log's 63: healthNoteReboot keeps what fits, and the figures come first.
+  char why[96];
+  const char* cable = "no cable";
+#ifdef MESHMASTER_ETH_CH390
+  if (eth.present()) cable = eth.linkUp() ? (eth.hasAddress() ? "cable up" : "cable no addr") : "cable down";
+#endif
+  std::snprintf(why, sizeof why, "mqtt: all %d slots down %lu min, %s, wifi %s", observer.slotsConfigured(),
+                static_cast<unsigned long>(mqttWatchdog.downForMs(now) / 60000),
+                cable, wifi.up() ? "up" : "down");
+  g_mqttWatchdogStreak = mqttWatchdog.streak() + 1;
+  mm::healthRebootNow(why);
+}
+
 void fillBoardStats(mm::BoardStats& s) {
+  // Why this board started, and the newest reason its RTC reboot log holds (src/Health.h) - the
+  // one this restart wrote, or the one the boot inferred - so that a board found restarted at a
+  // window says why over MQTT as well as on the console. The log is gone after a power cut.
+  s.resetReason = mm::bootReason();
+  if (mm::rtcLogSurvived() && mm::rebootCount() > 0) s.lastReboot = mm::rebootAt(0).why;
+#ifdef MESHMASTER_ETH_CH390
+  // The cable's own counts since boot (src/net/EthLink.h): what a LAN dropout looks like from here.
+  if (eth.present()) {
+    s.ethConnects = static_cast<int>(eth.connects() & 0x7FFFFFFFu);
+    s.ethLinkLosses = static_cast<int>(eth.linkLosses() & 0x7FFFFFFFu);
+    s.ethAddressLosses = static_cast<int>(eth.addressLosses() & 0x7FFFFFFFu);
+  }
+#endif
   if (!radio_ok) return;
   // A floor of 0 is a receiver whose sampling was started again by an AGC reset and not a level
   // (task p1.18-66, src/mesh/Receiver.h); src/observer/Dialect.cpp leaves the member out for it,
@@ -1621,6 +1666,12 @@ void setup() {
   // everything after it can be the thing that has to be survived.
   mm::healthBegin(&clockForLog, board.getResetReasonString(board.getResetReason()));
 
+  if (g_mqttWatchdogMagic != kMqttWatchdogMagic) {
+    g_mqttWatchdogMagic = kMqttWatchdogMagic;
+    g_mqttWatchdogStreak = 0;
+  }
+  mqttWatchdog.begin(millis(), g_mqttWatchdogStreak);
+
   // The panel is probed here so that a missing one is the first thing logged - but the four lines
   // are first drawn below, once every object fillOled reads from has had its begin(): the first
   // flash of a V3 crashed drawing a frame from a server_ that agent.begin() had not set yet
@@ -1896,6 +1947,7 @@ void loop() {
   observer.setLinkUp(the_link.up());
   handUplinkToObserver();
   observer.loop();
+  watchTheBrokers();
   // And what the slots' own tasks have left of their stacks (task p1.32-94): one warn line each,
   // once, and nothing at all on a board whose figures are healthy.
   watchSlotStacks();

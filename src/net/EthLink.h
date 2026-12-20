@@ -75,6 +75,11 @@ class EthLink final : public Link {
   // The driver has had time to say whether there is a cable (LinkFacts::cableSettled).
   bool settled() const;
 
+  // What the status message reports (task: the M7's LAN dropouts): times the PHY lost its link,
+  // and times the address went with the link still up. `drops()` is either of the two.
+  uint32_t linkLosses() const { return linkLosses_; }
+  uint32_t addressLosses() const { return addressLosses_; }
+
   const char* macText() const { return macText_; }
   const char* hostname() const { return hostname_; }
 
@@ -89,6 +94,8 @@ class EthLink final : public Link {
   uint32_t address_ = 0;  // the netif's IPv4 address, network order, 0 for none
   uint32_t connects_ = 0;
   uint32_t drops_ = 0;
+  uint32_t linkLosses_ = 0;
+  uint32_t addressLosses_ = 0;
   bool present_ = false;
   bool linkUp_ = false;
   bool hasAddress_ = false;

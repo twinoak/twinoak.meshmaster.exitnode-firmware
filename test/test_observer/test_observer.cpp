@@ -460,6 +460,81 @@ TEST(Status, TheRadiosReceiveErrorsGoOutWhenKnownInTheirPlace) {
   EXPECT_NE(std::string::npos, std::string(out).find("\"stats\":{\"recv_errors\":2147483647}")) << out;
 }
 
+// The cable's counts and why the board last started (the M7's LAN dropouts): this firmware's own,
+// after everything the observer firmware writes. Left out entirely when unknown, so a board
+// without a cable - and a host with nothing to say - sends the message it sent before, byte for
+// byte; the reasons are strings at the top level, after `repeat`, so `stats` stays integers.
+TEST(Status, TheCableCountsAndTheResetReasonGoOutOnlyWhenKnown) {
+  StatusFields f;
+  f.uptimeSecs = 16;
+  f.recvErrors = 1;
+  f.mqttSlotsUp = 2;
+  f.mqttSlotsTotal = 2;
+  char out[kStatusMessageCap];
+  ASSERT_GT(formatStatus(f, out, sizeof out), 0u);
+  const std::string without(out);
+  for (const char* k : {"eth_", "reset_reason", "last_reboot"}) EXPECT_EQ(std::string::npos, without.find(k)) << k;
+
+  f.ethConnects = 3;
+  f.ethLinkLosses = 1;
+  f.ethAddressLosses = 0;
+  f.resetReason = "Software reset";
+  f.lastReboot = "mqtt: all 2 slots down 10 min, cable up, wifi down";
+  ASSERT_GT(formatStatus(f, out, sizeof out), 0u);
+  const std::string with(out);
+  EXPECT_NE(std::string::npos, with.find("\"repeat\":\"off\",\"reset_reason\":\"Software reset\","
+                                         "\"last_reboot\":\"mqtt: all 2 slots down 10 min, cable up, wifi down\",\"stats\""))
+      << with;
+  EXPECT_NE(std::string::npos, with.find("\"mqtt_slots_total\":2,\"eth_connects\":3,\"eth_link_losses\":1,"
+                                         "\"eth_address_losses\":0}"))
+      << with;
+
+  // An empty reason is no reason.
+  f.resetReason = "";
+  f.lastReboot = nullptr;
+  ASSERT_GT(formatStatus(f, out, sizeof out), 0u);
+  EXPECT_EQ(std::string::npos, std::string(out).find("reset_reason")) << out;
+}
+
+// The longest status this firmware can write still fits: every field at its widest, a 63-character
+// reboot reason and the cable's three counts at the largest an int holds.
+TEST(Status, TheWidestStatusFitsItsBuffer) {
+  StatusFields f;
+  const std::string origin(31, 'O');
+  const std::string key(64, 'A');
+  const std::string why(63, 'w');
+  f.origin = origin.c_str();
+  f.originId = key.c_str();
+  f.model = "Elecrow ThinkNode M7";
+  f.firmwareVersion = "v1.19.0-a292187";
+  f.radio = "869.617981,62.5,12,8";
+  f.clientVersion = "meshmaster-agent/0.7.99+abcdef0-dirty";
+  f.resetReason = "Software reset via esp_restart";
+  f.lastReboot = why.c_str();
+  f.batteryMv = 4200;
+  f.uptimeSecs = 2147483647;
+  f.packetsSent = 2147483647;
+  f.packetsReceived = 2147483647;
+  f.errors = 2147483647;
+  f.queueLen = 2147483647;
+  f.noiseFloor = -120;
+  f.txAirSecs = 2147483647;
+  f.rxAirSecs = 2147483647;
+  f.recvErrors = 2147483647;
+  f.internalHeap = 2147483647;
+  f.heapLargest = 2147483647;
+  f.mqttSlotsUp = 2;
+  f.mqttSlotsTotal = 2;
+  f.mqttOutageSecs = 2147483647;
+  f.mqttConnectFailures = 2147483647;
+  f.mqttSlotsBreaker = 2;
+  f.ethConnects = 2147483647;
+  f.ethLinkLosses = 2147483647;
+  f.ethAddressLosses = 2147483647;
+  char out[kStatusMessageCap];
+  EXPECT_GT(formatStatus(f, out, sizeof out), 0u);
+}
+
 // The count is the status message's alone: a packet message is the observer firmware's bytes as
 // it always was (PacketFixture above holds every fixture to them), and none of them names it or
 // grows a `stats`.

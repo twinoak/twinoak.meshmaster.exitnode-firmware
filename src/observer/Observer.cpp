@@ -313,6 +313,11 @@ size_t Observer::formatStatus(const char* status, char* out, size_t cap) {
     f.rxAirSecs = s.rxAirSecs;
     f.recvErrors = s.recvErrors;
     f.batteryMv = s.batteryMv;
+    f.ethConnects = s.ethConnects;
+    f.ethLinkLosses = s.ethLinkLosses;
+    f.ethAddressLosses = s.ethAddressLosses;
+    f.resetReason = s.resetReason;
+    f.lastReboot = s.lastReboot;
   }
   f.internalHeap = static_cast<int>(ESP.getFreeHeap());
   f.heapLargest = static_cast<int>(ESP.getMaxAllocHeap());

@@ -145,13 +145,19 @@ void EthLink::sample() {
   const bool isUp = link && has;
 
   if (link && !linkUp_) LOG_I("cable: link up, %d Mbit/s %s duplex", CH390.linkSpeed(), CH390.fullDuplex() ? "full" : "half");
-  if (!link && linkUp_) LOG_W("cable: link dropped");
+  if (!link && linkUp_) {
+    linkLosses_++;
+    LOG_W("cable: link dropped");
+  }
   if (link && has && !hasAddress_) {
     char text[20];
     addressText(addr, text, sizeof text);
     LOG_I("cable: %s", text);
   }
-  if (link && !has && hasAddress_) LOG_W("cable: the address was lost with the link still up");
+  if (link && !has && hasAddress_) {
+    addressLosses_++;
+    LOG_W("cable: the address was lost with the link still up");
+  }
 
   linkUp_ = link;
   hasAddress_ = has;

@@ -60,7 +60,12 @@
 //     battery_mv, uptime_secs, packets_sent, packets_received, errors, queue_len (each when >= 0),
 //     noise_floor (when it is a reading: not -999 and not 0 - src/mesh/Receiver.h), tx_air_secs, rx_air_secs, recv_errors, internal_heap, heap_largest,
 //     mqtt_slots_up, mqtt_slots_total (each when >= 0), mqtt_outage_secs (when >= 0),
-//     mqtt_connect_failures, mqtt_slots_breaker (each when > 0) - integers, in this order
+//     mqtt_connect_failures, mqtt_slots_breaker (each when > 0) - integers, in this order -
+//     and then this firmware's own: eth_connects, eth_link_losses, eth_address_losses (each when
+//     >= 0, a board with a cable only)
+//   reset_reason, last_reboot  this firmware's own, after `repeat`: what the board called its last
+//                     reset, and the newest reason in its RTC reboot log (src/Health.h); each left
+//                     out when unknown. Strings at the top level, so that `stats` stays integers.
 //
 // How the two computed numbers are made, read at the MeshCore pin this firmware builds against
 // (a2921870, companion-v1.19.0), which is also what the observer branch does:
@@ -101,7 +106,7 @@ constexpr int kRssiUnknown = -32768;
 // The message buffer a caller needs: the frame as hex (2 * 255), the path as tokens (64 hops of
 // "xx", quotes and commas), the fields - comfortably under this.
 constexpr size_t kPacketMessageCap = 1280;
-constexpr size_t kStatusMessageCap = 768;
+constexpr size_t kStatusMessageCap = 1024;  // 768 until reset_reason, last_reboot and the eth_* stats
 constexpr size_t kTimestampCap = 40;
 
 struct PacketFields {
@@ -153,6 +158,12 @@ struct StatusFields {
   int mqttOutageSecs = -1;
   int mqttConnectFailures = -1;
   int mqttSlotsBreaker = -1;
+  // This firmware's own, after everything above (the observer firmware has none of them):
+  int ethConnects = -1;       // stats.eth_connects, when >= 0
+  int ethLinkLosses = -1;     // stats.eth_link_losses, when >= 0
+  int ethAddressLosses = -1;  // stats.eth_address_losses, when >= 0
+  const char* resetReason = nullptr;  // "reset_reason", after "repeat"; nullptr or "" leaves it out
+  const char* lastReboot = nullptr;   // "last_reboot", after it; the same
 };
 
 size_t formatStatus(const StatusFields& f, char* out, size_t cap);

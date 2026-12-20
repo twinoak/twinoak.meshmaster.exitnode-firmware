@@ -62,7 +62,7 @@ constexpr int kPublishBytes = kMqttFixedHeaderBytes + (2 + static_cast<int>(mm::
                               static_cast<int>(mm::observer::kPacketMessageCap);
 constexpr int kLargestSentBytes = kConnectBytes > kPublishBytes ? kConnectBytes : kPublishBytes;
 constexpr int kOutBufferBytes = ((kLargestSentBytes + 63) / 64) * 64;
-static_assert(kConnectBytes == 1780 && kPublishBytes == 1417 && kOutBufferBytes == 1792,
+static_assert(kConnectBytes == 2036 && kPublishBytes == 1417 && kOutBufferBytes == 2048,
               "the send buffer's arithmetic moved: re-read the caps it is made of");
 // The task's stack: esp-mqtt's own default, set here rather than inherited. What runs on it is
 // the TLS handshake - mbedtls's parse of the broker's four-certificate chain and its ECDSA

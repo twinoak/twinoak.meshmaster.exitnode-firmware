@@ -65,6 +65,15 @@ struct BoardStats {
   // a2921870) - since boot. The observer firmware's `recv_errors`; -1 leaves it out.
   int recvErrors = -1;
   int batteryMv = -1;
+  // The cable (src/net/EthLink.h), on a board that has one: link-and-address connects, PHY link
+  // losses and address losses with the link up, since boot. -1 leaves each out.
+  int ethConnects = -1;
+  int ethLinkLosses = -1;
+  int ethAddressLosses = -1;
+  // Why the board last started (MeshCore's reset-reason string), and the newest reason in the
+  // RTC reboot log (src/Health.h) when it survived. nullptr leaves each out.
+  const char* resetReason = nullptr;
+  const char* lastReboot = nullptr;
 };
 
 // Signer over the board's own identity: Ed25519 by mesh::LocalIdentity::sign (src/Identity.cpp:162-164

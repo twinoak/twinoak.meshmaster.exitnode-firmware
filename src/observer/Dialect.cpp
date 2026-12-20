@@ -228,17 +228,26 @@ size_t formatStatus(const StatusFields& f, char* out, size_t cap) {
     w.key("repeat");
     w.string(f.repeat);
   }
+  if (f.resetReason != nullptr && f.resetReason[0] != '\0') {
+    w.key("reset_reason");
+    w.string(f.resetReason);
+  }
+  if (f.lastReboot != nullptr && f.lastReboot[0] != '\0') {
+    w.key("last_reboot");
+    w.string(f.lastReboot);
+  }
 
   // MQTTPayloadBuilder.cpp:218-224: the object exists when any one of its fields is known.
   const bool connHealth = f.mqttSlotsUp >= 0 || f.mqttSlotsTotal >= 0 || f.mqttOutageSecs >= 0 || f.heapLargest >= 0 ||
                           f.mqttConnectFailures > 0 || f.mqttSlotsBreaker > 0;
+  const bool cable = f.ethConnects >= 0 || f.ethLinkLosses >= 0 || f.ethAddressLosses >= 0;
   // A noise floor of 0 is not a level: it is a receiver whose sampling an AGC reset started
   // again, and it is left out as an unknown one is (task p1.18-66, src/mesh/Receiver.h) - here as
   // well as below, so that a board with nothing else to say publishes no empty `stats` for it.
   const bool anyStat = f.batteryMv >= 0 || f.uptimeSecs >= 0 || f.errors >= 0 || f.queueLen >= 0 ||
                        noiseFloorIsReading(f.noiseFloor) ||
                        f.txAirSecs >= 0 || f.rxAirSecs >= 0 || f.recvErrors >= 0 || f.internalHeap >= 0 ||
-                       f.packetsSent >= 0 || f.packetsReceived >= 0 || connHealth;
+                       f.packetsSent >= 0 || f.packetsReceived >= 0 || connHealth || cable;
   if (anyStat) {
     w.key("stats");
     w.beginObject();
@@ -259,6 +268,9 @@ size_t formatStatus(const StatusFields& f, char* out, size_t cap) {
     statIfKnown(w, "mqtt_outage_secs", f.mqttOutageSecs, 0);
     statIfKnown(w, "mqtt_connect_failures", f.mqttConnectFailures, 1);
     statIfKnown(w, "mqtt_slots_breaker", f.mqttSlotsBreaker, 1);
+    statIfKnown(w, "eth_connects", f.ethConnects, 0);
+    statIfKnown(w, "eth_link_losses", f.ethLinkLosses, 0);
+    statIfKnown(w, "eth_address_losses", f.ethAddressLosses, 0);
     w.endObject();
   }
   w.endObject();
