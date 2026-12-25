@@ -477,6 +477,14 @@ void fillBoardStats(mm::BoardStats& s) {
   // counter that has wrapped past it is never published as a negative, i.e. left out.
   const uint32_t recvErrors = radio_driver.getPacketsRecvErrors();
   s.recvErrors = recvErrors > 0x7FFFFFFFu ? 0x7FFFFFFF : static_cast<int>(recvErrors);
+#if defined(MESHMASTER_LR1110_NO_CRC_COUNTERS)
+  // The M7's test counters (src/mesh/CrcCheckedLR1110.h), capped the same way. Both are already
+  // inside recv_errors.
+  const uint32_t noCrc = radio_driver.getPacketsRecvNoCrc();
+  const uint32_t noCrcLate = radio_driver.getPacketsRecvNoCrcLate();
+  s.recvNoCrc = noCrc > 0x7FFFFFFFu ? 0x7FFFFFFF : static_cast<int>(noCrc);
+  s.recvNoCrcLate = noCrcLate > 0x7FFFFFFFu ? 0x7FFFFFFF : static_cast<int>(noCrcLate);
+#endif
   const uint16_t mv = board.getBattMilliVolts();
   s.batteryMv = mv >= 1000 ? static_cast<int>(mv) : -1;
 }

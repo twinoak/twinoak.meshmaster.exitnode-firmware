@@ -237,7 +237,7 @@ size_t formatStatus(const StatusFields& f, char* out, size_t cap) {
   // well as below, so that a board with nothing else to say publishes no empty `stats` for it.
   const bool anyStat = f.batteryMv >= 0 || f.uptimeSecs >= 0 || f.errors >= 0 || f.queueLen >= 0 ||
                        noiseFloorIsReading(f.noiseFloor) ||
-                       f.txAirSecs >= 0 || f.rxAirSecs >= 0 || f.recvErrors >= 0 || f.internalHeap >= 0 ||
+                       f.txAirSecs >= 0 || f.rxAirSecs >= 0 || f.recvErrors >= 0 || f.recvNoCrc >= 0 || f.recvNoCrcLate >= 0 || f.internalHeap >= 0 ||
                        f.packetsSent >= 0 || f.packetsReceived >= 0 || connHealth;
   if (anyStat) {
     w.key("stats");
@@ -252,6 +252,8 @@ size_t formatStatus(const StatusFields& f, char* out, size_t cap) {
     statIfKnown(w, "tx_air_secs", f.txAirSecs, 0);
     statIfKnown(w, "rx_air_secs", f.rxAirSecs, 0);
     statIfKnown(w, "recv_errors", f.recvErrors, 0);
+    statIfKnown(w, "recv_no_crc", f.recvNoCrc, 0);
+    statIfKnown(w, "recv_no_crc_late", f.recvNoCrcLate, 0);
     statIfKnown(w, "internal_heap", f.internalHeap, 0);
     statIfKnown(w, "heap_largest", f.heapLargest, 0);
     statIfKnown(w, "mqtt_slots_up", f.mqttSlotsUp, 0);

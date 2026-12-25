@@ -312,6 +312,8 @@ size_t Observer::formatStatus(const char* status, char* out, size_t cap) {
     f.txAirSecs = s.txAirSecs;
     f.rxAirSecs = s.rxAirSecs;
     f.recvErrors = s.recvErrors;
+    f.recvNoCrc = s.recvNoCrc;
+    f.recvNoCrcLate = s.recvNoCrcLate;
     f.batteryMv = s.batteryMv;
   }
   f.internalHeap = static_cast<int>(ESP.getFreeHeap());

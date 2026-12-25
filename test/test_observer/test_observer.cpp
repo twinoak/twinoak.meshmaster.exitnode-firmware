@@ -460,6 +460,45 @@ TEST(Status, TheRadiosReceiveErrorsGoOutWhenKnownInTheirPlace) {
   EXPECT_NE(std::string::npos, std::string(out).find("\"stats\":{\"recv_errors\":2147483647}")) << out;
 }
 
+// The ThinkNode M7's two test counters (src/mesh/CrcCheckedLR1110.h) go out right after
+// `recv_errors` when known - a 0 as well - and a board that does not know them (-1, every other
+// one) publishes the message it always did.
+TEST(Status, TheM7NoCrcCountersGoOutAfterRecvErrorsWhenKnown) {
+  StatusFields f;
+  f.uptimeSecs = 26817;
+  f.rxAirSecs = 2113;
+  f.recvErrors = 288;
+  f.internalHeap = 47980;
+  char out[kStatusMessageCap];
+
+  ASSERT_GT(formatStatus(f, out, sizeof out), 0u);
+  const std::string without(out);
+  EXPECT_EQ(std::string::npos, without.find("recv_no_crc")) << without;
+
+  f.recvNoCrc = 5;
+  f.recvNoCrcLate = 3;
+  ASSERT_GT(formatStatus(f, out, sizeof out), 0u);
+  const std::string with(out);
+  EXPECT_NE(std::string::npos,
+            with.find("\"rx_air_secs\":2113,\"recv_errors\":288,\"recv_no_crc\":5,\"recv_no_crc_late\":3,"
+                      "\"internal_heap\":47980"))
+      << with;
+  const std::string members = "\"recv_no_crc\":5,\"recv_no_crc_late\":3,";
+  const size_t at = with.find(members);
+  ASSERT_NE(std::string::npos, at);
+  EXPECT_EQ(without, with.substr(0, at) + with.substr(at + members.size()));
+
+  f.recvNoCrc = 0;
+  f.recvNoCrcLate = 0;
+  ASSERT_GT(formatStatus(f, out, sizeof out), 0u);
+  EXPECT_NE(std::string::npos, std::string(out).find("\"recv_no_crc\":0,\"recv_no_crc_late\":0,")) << out;
+
+  StatusFields only;
+  only.recvNoCrc = 1;
+  ASSERT_GT(formatStatus(only, out, sizeof out), 0u);
+  EXPECT_NE(std::string::npos, std::string(out).find("\"stats\":{\"recv_no_crc\":1}")) << out;
+}
+
 // The count is the status message's alone: a packet message is the observer firmware's bytes as
 // it always was (PacketFixture above holds every fixture to them), and none of them names it or
 // grows a `stats`.
@@ -490,6 +529,7 @@ TEST(Packet, ThePacketMessageCarriesNoReceiveErrorCount) {
     const std::string text(out, n);
     EXPECT_EQ(kv.at("expected"), text) << name;
     EXPECT_EQ(std::string::npos, text.find("recv_errors")) << name;
+    EXPECT_EQ(std::string::npos, text.find("recv_no_crc")) << name;
     EXPECT_EQ(std::string::npos, text.find("stats")) << name;
   }
 }
