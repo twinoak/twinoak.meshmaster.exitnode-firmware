@@ -534,6 +534,8 @@ void Asked::startTheFetch() {
   // So it waits here, and `goOn()` brings it back every pass until it can ask
   // (tasks/phase-1.15/FOLLOWUPS.md, *a fetch does not go on over a restart*).
   if (!seams_.fetch->ready()) return;
+  crawlQuarter_ = 0;
+  crawlShort_ = 0;
   if (seams_.fetch->start(record_.base)) return;
   // It did not start. A fetch that is running is somebody else's and is not this ask's to read,
   // and a fetcher with no ending at all is one that would not begin: either way nothing of a
@@ -546,8 +548,36 @@ void Asked::startTheFetch() {
   watchTheFetch();
 }
 
+void Asked::noteTheCrawl() {
+  // Task p1.39-109, deliverable 4. Since 109 a fetch whose every request stops part-way is not
+  // refused while it moves, so it can take ten minutes where a good one takes one - and the
+  // journal is the only thing of it meshmaster.dk shows. **How far it is, and not a line a
+  // request**: an entry when the file passes a quarter, a half and three quarters, and only when
+  // a range has stopped short since the last one. Three entries at the most, of the journal's
+  // forty, and none at all for a fetch whose ranges came whole.
+  const FetchResult& r = seams_.fetch->result();
+  if (r.fileSize == 0 || r.held >= r.fileSize) return;
+  const uint8_t quarter = static_cast<uint8_t>((static_cast<uint64_t>(r.held) * 4) / r.fileSize);
+  if (quarter <= crawlQuarter_) return;
+  crawlQuarter_ = quarter;
+  if (r.shortRanges <= crawlShort_) return;
+  crawlShort_ = r.shortRanges;
+  // The sizes and the counts first and the stop's words last, so that what a note of 96
+  // characters cuts off of a long one is the end of the words and never how far the fetch is.
+  journal(kStepFetching, "%lu of %lu, %lu of %lu request(s) short: %s", static_cast<unsigned long>(r.held),
+          static_cast<unsigned long>(r.fileSize), static_cast<unsigned long>(r.shortRanges),
+          static_cast<unsigned long>(r.fileRequests), r.lastStop);
+  // Written down at once, as every other entry is: a board that restarts in the middle of a
+  // crawl - for want of the memory the entry names, say - then still says how far it had come.
+  // Three writes a fetch at the most.
+  save();
+}
+
 void Asked::watchTheFetch() {
-  if (seams_.fetch->running()) return;
+  if (seams_.fetch->running()) {
+    noteTheCrawl();
+    return;
+  }
   const FetchResult& r = seams_.fetch->result();
   switch (r.ending) {
     case Ending::Fetched:

@@ -68,12 +68,45 @@ static const uint32_t kRangeBytes = 64u * 1024u;
 // that between them brought 262 kB of a 1.5 MB file).
 static const uint32_t kFileTries = 3;
 
-// And a bound on the requests one file may cost in all, so that ranges which each bring a
-// handful of bytes cannot go on for ever now that they cost no try: twice the ranges the file
-// needs, plus the tries. Risskov's fetch of 20 November was sent 1.6 MB for a file of 1.5 MB -
-// 24 requests for 23 ranges, 1.04 a range - so twice the ranges is about double the worst a fetch
-// of ours has ever cost, and the only fetch it ends is one that is getting nowhere.
+// And a bound on the requests one file may cost **without moving it forward**, so that ranges
+// which each bring a handful of bytes cannot go on for ever now that they cost no try: twice the
+// ranges the file needs, plus the tries. The number is task p1.19-68's and has not moved. What
+// moved in task p1.39-109 is what is counted against it: until then every request for the file
+// was, so a fetch whose every request stopped part-way and was asked on from where it stopped ran
+// out of requests while it was moving (two V3 boards on 19 December: *cost 53 request(s) for 25
+// range(s)*, twice each). Since 109 a request that made headway (kHeadwayBytes) costs nothing,
+// and one that did not costs one, as every request did before - a request that brought nothing
+// at all among them.
 static const uint32_t kFileRequestsPerRange = 2;
+
+// What *moving the file forward* is: after the request the slot holds at least this much more
+// than the most it ever held in this fetch - or all that was asked for, where less than this was
+// (the file's last bytes). Half of the 16 384 bytes a full TLS record carries: a request that got
+// one whole record through has made headway whatever the answer's headers took of that record
+// (Aarhus C's range of 20 November stopped at 48 208, which is three records less 944 bytes of
+// headers), and one that could not has not.
+//
+// **Measured against the most the slot ever held, not against what the request brought**, because
+// a `200` to a range sends the slot back to zero: a server that answered every range with the
+// first 8 kB of the whole file would otherwise bring 8 kB a request for ever. The most ever held
+// only rises and cannot pass the file's size, which is why a fetch always ends:
+//
+//   requests that made headway   at most  ceil(size / kHeadwayBytes)
+//   requests that did not        at most  2 * ceil(size / kRangeBytes) + kFileTries
+//
+// and the two cannot both be full: the request that fills the second ends the fetch, and one
+// that completes the file made headway. For a file of 25 ranges that is 200 + 53 - 1 = 252
+// requests at the very most, where it was 53.
+static const uint32_t kHeadwayBytes = 8u * 1024u;
+
+// And how long a fetch may take in all, from its start: a bound in requests is not one in time,
+// because nothing bounds how long one request's body may take to arrive. It is looked at between
+// two requests of the file, so a fetch ends at most one request after it. A quarter of an hour is
+// half as long again as the 252 requests above take at the 2.4 s each that Risskov's failing
+// tries took on 19 December (ten minutes), and a link that needs longer for 1.6 MB is moving
+// under 1.8 kB a second. The observer's slots are down for the whole of a fetch, so this is also
+// the longest they are down for one.
+static const uint32_t kFetchMs = 15u * 60u * 1000u;
 
 // How long the first request of a fetch waits for the observer's slots to be gone (task
 // p1.19-68, deliverable 1). Closing a slot is synchronous on the board - esp_mqtt_client_destroy
@@ -230,7 +263,8 @@ enum class Ending : uint8_t {
   Running = 0,  // not an ending: a fetch is still going
   Fetched = 1,  // the slot holds a judged image
   Fetch = 2,    // the release could not be had: no link, a 404, a redirect, three requests in a
-                // row that brought nothing, or all the requests one file gets
+                // row that brought nothing, all the requests one file gets that make no headway,
+                // or all the time one fetch gets
   Check = 3,    // the release was had and refused: `check` is 1 to 5
   Slot = 4,     // this board has no second application slot; nothing was asked for
 };
@@ -254,6 +288,14 @@ struct FetchResult {
   uint32_t failuresInARow = 0;  // of those, how many in a row: kFileTries of them end the fetch
   uint32_t shortRanges = 0;   // ranges that stopped short and brought bytes that were kept
   uint32_t fileRequestBound = 0;  // what kFileRequestsPerRange came to for this file, once known
+  uint32_t noHeadway = 0;     // file requests that made no headway (kHeadwayBytes): the bound's count
+  uint32_t held = 0;          // what the slot holds of the file, after the last request for it
+  uint32_t fileSize = 0;      // the file's size by the manifest, once known
+  // Why the last request for the file that did not bring all it was asked for stopped, in
+  // describeStop()'s words, or the status or the transport's word where there was no body at all.
+  // Empty while every request has brought all of its range. A spent bound's refusal begins with
+  // it, and an ask's journal says it of a fetch that crawls (update/Ask.h).
+  char lastStop[64] = {0};
   uint32_t standDownMs = 0;   // how long the first request waited for the observer's slots
   uint32_t restarts = 0;      // times a `200` to a range sent the slot back to zero
   uint32_t resumedFrom = 0;   // what the slot held when the first retry asked again
@@ -271,6 +313,8 @@ class Fetcher {
   struct Limits {
     uint32_t rangeBytes = kRangeBytes;
     uint32_t tries = kFileTries;
+    uint32_t headwayBytes = kHeadwayBytes;
+    uint32_t fetchMs = kFetchMs;
   };
 
   // `board` is what this board calls itself (mm::boardName()); `out` may be nullptr, and with one
@@ -310,6 +354,9 @@ class Fetcher {
   void stepSignature();
   void stepJudge();
   void stepFile();
+  // One request for the file's next bytes, and what its answer meant. stepFile() is what counts
+  // it against the bound afterwards.
+  void askForARange(uint32_t from, uint32_t want);
   void stepJudge45();
 
   // The statuses that end a fetch where they are - a redirect, a 404, a 401 or a 403. False when
@@ -329,9 +376,12 @@ class Fetcher {
   // was whole or stopped short.
   void itBroughtBytes();
   void say(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
-  // Whether this file has cost all the requests it may (kFileRequestsPerRange). True when the
-  // fetch was ended here.
+  // Whether this file has cost all the requests that made no headway it may
+  // (kFileRequestsPerRange), or this fetch all its time (kFetchMs). True when the fetch was ended
+  // here.
   bool spentTheRequests();
+  // The last stop's words, kept for the refusal of a spent bound and for the ask's journal.
+  void keepTheStop(const char* words);
 
   ReleaseHttp* http_ = nullptr;
   SlotSink* slot_ = nullptr;
@@ -357,6 +407,7 @@ class Fetcher {
   const ReleaseFile* file_ = nullptr;
   bool slotOpen_ = false;  // a write was opened: an ending that is not *fetched* spoils it
   bool stoodDown_ = false;  // the observer's slots were told to stand down: stand them up at the end
+  uint32_t most_ = 0;       // the most the slot ever held in this fetch: what headway is measured from
   uint32_t startedMs_ = 0;
   uint32_t lastMs_ = 0;
   FetchResult result_;

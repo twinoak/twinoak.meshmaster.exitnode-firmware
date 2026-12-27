@@ -1703,6 +1703,82 @@ TEST(TheConsole, SaysSoForABuildWithNoReleaseKey) {
   EXPECT_NE(std::string::npos, lines.all.find("trusts no release key")) << lines.all;
 }
 
+// ---------------------------------------------------------------------------------------------
+// A fetch that crawls, in the journal (task p1.39-109, deliverable 4)
+// ---------------------------------------------------------------------------------------------
+
+TEST(AFetchThatCrawls, TheJournalSaysHowFarItIsAQuarterAtATimeAndNotALineARequest) {
+  Board b;
+  b.boot(kOld);
+  b.hearTheAsk(17);
+  b.asked.step();
+  ASSERT_TRUE(b.fetch.runningNow);
+  ASSERT_EQ(std::vector<std::string>({"check", "fetching"}), b.steps());
+
+  // Sixty-four requests of a file of 1 600 000 bytes, each stopping after 25 000: the ask looks
+  // at the fetch every pass of the loop, as loop() has it.
+  b.fetch.res.fileSize = 1600000;
+  std::snprintf(b.fetch.res.lastStop, sizeof(b.fetch.res.lastStop), "%s",
+                "client -5, tls -0x7f00, block 14000, no memory");
+  for (uint32_t i = 1; i <= 63; i++) {
+    b.fetch.res.fileRequests = i;
+    b.fetch.res.shortRanges = i;
+    b.fetch.res.held = i * 25000;
+    b.asked.step();
+    b.asked.step();
+  }
+  EXPECT_EQ(std::vector<std::string>({"check", "fetching", "fetching", "fetching", "fetching"}), b.steps())
+      << "three entries for sixty-three requests: a quarter, a half and three quarters";
+
+  JournalEntry e;
+  ASSERT_TRUE(b.record().journal.entry(2, e));
+  EXPECT_STREQ("400000 of 1600000, 16 of 16 request(s) short: client -5, tls -0x7f00, block 14000, no memory",
+               e.note);
+  ASSERT_TRUE(b.record().journal.entry(4, e));
+  EXPECT_STREQ("1200000 of 1600000, 48 of 48 request(s) short: client -5, tls -0x7f00, block 14000, no memory",
+               e.note);
+  EXPECT_LE(std::strlen(e.note), mm::update::kMaxNoteLen);
+
+  // And the refusal of a spent bound, as the fetch says it since 109: the last stop's words and
+  // how far the file is are what the note holds, and the count at the end is what it cuts.
+  b.fetch.endWith(Ending::Fetch, 0,
+                  "last stop: client -11, tls -0x7f00, block 1000000, no memory; 1630261 of 1638400 held, "
+                  "53 of 252 request(s) made no headway, which is all one file gets");
+  b.asked.step();
+  EXPECT_EQ(AskOutcome::Refused, b.record().outcome);
+  EXPECT_EQ(AskRefusal::Fetch, b.record().refusal);
+  ASSERT_TRUE(b.record().journal.entry(b.record().journal.count() - 1, e));
+  EXPECT_STREQ("refused", e.step);
+  EXPECT_EQ(0u, std::string(e.note).find(
+                    "last stop: client -11, tls -0x7f00, block 1000000, no memory; 1630261 of 1638400 held"))
+      << e.note;
+  EXPECT_EQ(mm::update::kMaxNoteLen, std::strlen(e.note)) << "cut at the end, at the note's own length";
+}
+
+TEST(AFetchThatCrawls, AFetchWhoseRangesAllCameWholeWritesNothingMore) {
+  Board b;
+  b.boot(kOld);
+  b.hearTheAsk(17);
+  b.asked.step();
+  b.fetch.res.fileSize = 1600000;
+  for (uint32_t i = 1; i <= 24; i++) {
+    b.fetch.res.fileRequests = i;
+    b.fetch.res.held = i * 65536;
+    b.asked.step();
+  }
+  EXPECT_EQ(std::vector<std::string>({"check", "fetching"}), b.steps());
+
+  // One range that stopped short, late: the next quarter says so, once.
+  b.fetch.res.shortRanges = 1;
+  std::snprintf(b.fetch.res.lastStop, sizeof(b.fetch.res.lastStop), "%s", "client -11, block 90000");
+  b.fetch.res.fileRequests = 25;
+  b.fetch.res.held = 1590000;
+  b.asked.step();
+  b.asked.step();
+  EXPECT_EQ(std::vector<std::string>({"check", "fetching"}), b.steps())
+      << "the three quarters were passed before any range stopped, and there is no fourth";
+}
+
 // PlatformIO's googletest integration links no gtest_main, so every test file brings its own.
 int main(int argc, char** argv) {
   ::testing::InitGoogleTest(&argc, argv);

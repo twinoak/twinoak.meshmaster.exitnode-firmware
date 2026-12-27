@@ -254,6 +254,7 @@ bool Fetcher::start(const char* base, uint32_t nowMs) {
   shaHex_[0] = '\0';
   slotOpen_ = false;
   stoodDown_ = false;
+  most_ = 0;
   startedMs_ = nowMs;
   lastMs_ = nowMs;
   step_ = Step::Manifest;
@@ -427,7 +428,9 @@ void Fetcher::stepJudge() {
   // Deliverable 5's bound, now that the file's size is known: twice the ranges it needs, plus
   // the tries. A range that brings a byte moves the file forward and costs no try, so this is
   // what stops a server which answers every range with a handful of bytes from being asked for
-  // ever (kFileRequestsPerRange).
+  // ever (kFileRequestsPerRange). Since task p1.39-109 it is a bound on the requests that made no
+  // headway and not on every request (kHeadwayBytes).
+  result_.fileSize = file_->size;
   {
     uint32_t range = limits_.rangeBytes;
     if (range == 0) range = kRangeBytes;
@@ -457,8 +460,26 @@ void Fetcher::stepFile() {
   uint32_t want = limits_.rangeBytes;
   if (want == 0) want = kRangeBytes;
   if (file_->size - have < want) want = file_->size - have;
-  const uint32_t from = have;
 
+  askForARange(have, want);
+  if (step_ == Step::Ended) return;
+
+  // Task p1.39-109: what the request cost. It made headway when the slot now holds a good piece
+  // more than the most it ever held - kHeadwayBytes, or all that was asked for where that was
+  // less - and then it costs nothing, however short of its range it stopped. Every other request
+  // costs one of the file's bound, which is what every request cost before 109: one that brought
+  // nothing, one that brought a handful of bytes, and one whose `200` sent the slot back to zero
+  // and did not get it past where it had been.
+  const uint32_t held = slot_->held();
+  result_.held = held;
+  uint32_t headway = limits_.headwayBytes == 0 ? kHeadwayBytes : limits_.headwayBytes;
+  if (want < headway) headway = want;
+  if (held < most_ || held - most_ < headway) result_.noHeadway++;
+  if (held > most_) most_ = held;
+  if (held >= file_->size) step_ = Step::Judge45;
+}
+
+void Fetcher::askForARange(uint32_t from, uint32_t want) {
   // §4: the file by its SHA-256, under {base}/files/.
   snprintf(path_, sizeof(path_), "%s/files/%s", base_, shaHex_);
   HttpRequest req;
@@ -495,6 +516,7 @@ void Fetcher::stepFile() {
     return;
   }
   if (!answer.reachable) {
+    keepTheStop("no reply");
     countFailure("range %lu-%lu: no reply: %.80s", static_cast<unsigned long>(from),
                  static_cast<unsigned long>(req.to), answer.error);
     return;
@@ -506,16 +528,21 @@ void Fetcher::stepFile() {
     return;
   }
   if (answer.status != 206 && answer.status != 200) {
+    char status[24];
+    snprintf(status, sizeof(status), "http %d", answer.status);
+    keepTheStop(status);
     countFailure("range %lu-%lu: http %d", static_cast<unsigned long>(from),
                  static_cast<unsigned long>(req.to), answer.status);
     return;
   }
   if (body.why[0] != '\0') {
+    keepTheStop("an answer that was not what was asked for");
     countFailure("range %lu-%lu: %s", static_cast<unsigned long>(from),
                  static_cast<unsigned long>(req.to), body.why);
     return;
   }
   if (body.over) {
+    keepTheStop("an answer that was not what was asked for");
     countFailure("range %lu-%lu: the server sent past what was asked for",
                  static_cast<unsigned long>(from), static_cast<unsigned long>(req.to));
     return;
@@ -532,11 +559,13 @@ void Fetcher::stepFile() {
         static_cast<unsigned long>(slot_->held()));
     if (body.written == 0) {
       describeStop(answer, stopped, sizeof(stopped));
+      keepTheStop(stopped);
       countFailure("the 200 brought nothing: %s", stopped);
       return;
     }
     if (body.written < file_->size) {
       describeStop(answer, stopped, sizeof(stopped));
+      keepTheStop(stopped);
       result_.shortRanges++;
       itBroughtBytes();
       if (result_.resumedFrom == 0) result_.resumedFrom = slot_->held();
@@ -547,12 +576,14 @@ void Fetcher::stepFile() {
   } else {
     if (body.written == 0) {
       describeStop(answer, stopped, sizeof(stopped));
+      keepTheStop(stopped);
       countFailure("range %lu-%lu brought nothing: %s", static_cast<unsigned long>(from),
                    static_cast<unsigned long>(req.to), stopped);
       return;
     }
     if (body.written < want) {
       describeStop(answer, stopped, sizeof(stopped));
+      keepTheStop(stopped);
       result_.shortRanges++;
       itBroughtBytes();
       if (result_.resumedFrom == 0) result_.resumedFrom = slot_->held();
@@ -568,7 +599,6 @@ void Fetcher::stepFile() {
         static_cast<unsigned long>(req.to), static_cast<unsigned long>(body.written),
         static_cast<unsigned long>(slot_->held()), static_cast<unsigned long>(file_->size));
   }
-  if (slot_->held() >= file_->size) step_ = Step::Judge45;
 }
 
 void Fetcher::stepJudge45() {
@@ -672,13 +702,36 @@ void Fetcher::countFailure(const char* fmt, ...) {
 
 void Fetcher::itBroughtBytes() { result_.failuresInARow = 0; }
 
+void Fetcher::keepTheStop(const char* words) {
+  snprintf(result_.lastStop, sizeof(result_.lastStop), "%s", words);
+}
+
 bool Fetcher::spentTheRequests() {
-  if (result_.fileRequestBound == 0 || result_.fileRequests < result_.fileRequestBound) return false;
-  const uint32_t tries = limits_.tries == 0 ? kFileTries : limits_.tries;
-  end(Ending::Fetch, 0, "%.64s cost %lu request(s) for %lu range(s), which is all one file gets",
-      file_->name, static_cast<unsigned long>(result_.fileRequests),
-      static_cast<unsigned long>((result_.fileRequestBound - tries) / kFileRequestsPerRange));
-  return true;
+  // **The last stop's own words first, then how far the file is, then the count** (task
+  // p1.39-109). An ask's journal note is the first 96 characters of this sentence
+  // (update/UpdateRecord.h, update/Ask.cpp), and on 19 December the count was all of it that two
+  // boards sent: what it cost and not why its ranges stopped. With the numbers a board says - a
+  // client code of two digits, a TLS error of four hex digits, a block of seven - the words are
+  // 49 characters and the two sizes 18, so both are inside a note with twelve to spare, and what
+  // a note cuts off is the end: the count, and the clause every such refusal ends with.
+  const char* const stop = result_.lastStop[0] != '\0' ? result_.lastStop : "no range stopped";
+  if (result_.fileRequestBound != 0 && result_.noHeadway >= result_.fileRequestBound) {
+    end(Ending::Fetch, 0,
+        "last stop: %s; %lu of %lu held, %lu of %lu request(s) made no headway, which is all one file gets",
+        stop, static_cast<unsigned long>(slot_->held()), static_cast<unsigned long>(file_->size),
+        static_cast<unsigned long>(result_.noHeadway), static_cast<unsigned long>(result_.fileRequests));
+    return true;
+  }
+  const uint32_t all = limits_.fetchMs == 0 ? kFetchMs : limits_.fetchMs;
+  if (lastMs_ - startedMs_ >= all) {
+    end(Ending::Fetch, 0,
+        "last stop: %s; %lu of %lu held after %lu s and %lu request(s), which is all the time one fetch gets",
+        stop, static_cast<unsigned long>(slot_->held()), static_cast<unsigned long>(file_->size),
+        static_cast<unsigned long>((lastMs_ - startedMs_) / 1000),
+        static_cast<unsigned long>(result_.fileRequests));
+    return true;
+  }
+  return false;
 }
 
 void Fetcher::end(Ending ending, uint8_t check, const char* fmt, ...) {

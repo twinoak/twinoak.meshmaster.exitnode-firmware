@@ -210,7 +210,7 @@ server hears until the end:
 |---|---|
 | `check` | deciding whether it can take this release at all |
 | `adding-slot` | writing the one sector of its partition table; the restart follows |
-| `fetching` | downloading the release into the slot that is not running |
+| `fetching` | downloading the release into the slot that is not running. A download whose pieces keep stopping part-way writes the step again at a quarter, a half and three quarters of the file, with how far it is and why the last piece stopped (§9, *A fetch that crawls*) |
 | `switching` | the boot choice is set and the restart follows |
 | `proving` | the new firmware is running and has ten minutes to prove itself |
 
@@ -686,8 +686,9 @@ other     holds 0.8.0+1a2b3c4, 1446640 bytes, sha 4f2a91c0b7d2e5a8..., fetched f
   release was had and refused: 1 the signature, 2 the manifest, 3 no image for
   this board, 4 the size or the hash of what was written, 5 what the image says
   inside itself. `fetch` — the release could not be had: no link, a 404, a
-  redirect, three requests in a row that brought nothing, or a file that cost
-  all the requests one file gets (*A range that stopped short* below). `slot` —
+  redirect, three requests in a row that brought nothing, a file that cost all
+  the requests one file gets that make no headway, or a fetch that took all the
+  time one gets (*A fetch that crawls* below). `slot` —
   this board has no second application slot; `update slot` adds one.
 - **Anything but `fetched` leaves the slot unbootable**, by erasing its first
   sector. There is never half an image waiting to be switched to.
@@ -724,11 +725,10 @@ with one slot, took the same release in a minute.
 
 ### A range that stopped short, and what its line says
 
-A fetch of twenty-three ranges can lose one and carry on. **A range that stopped
-short and brought bytes that were kept is asked on from where it stopped and
-costs the fetch nothing**; only a request that brought *nothing at all* is a
-failure, and three of those **in a row** end the fetch. The line says which, and
-since task p1.19-68 it says why:
+A fetch of twenty-five ranges can lose one and carry on. **A range that stopped
+short and brought bytes that were kept is asked on from where it stopped**; only
+a request that brought *nothing at all* is a failure, and three of those **in a
+row** end the fetch. The line says which, and since task p1.19-68 it says why:
 
 ```
 [12:03:19] I fetch: range 131072-196607 stopped at 48208 of 65536 bytes: client -5, tls -0x7f00, block 47092, no memory; asking on from 179280 (179280 of 1515024 held)
@@ -753,9 +753,77 @@ And what to do:
 | `no memory`, or a `block` under about 20 000 | the board could not take a TLS record's buffer while the fetch ran | the observers already stand down for a fetch, so something else is holding the heap. `get mqtt.status`'s `memory` line and `status`'s `heap` line, both **after** the fetch, are the figures to send on. As a way through now: `set mqtt.preset none` and `set mqtt2.preset none`, `reboot`, fetch, then set them back — or the release's plain `.bin` over USB |
 | `client -11` with a healthy `block` | the read timed out: the WiFi link, not the board | §6, and try again when the window is better. A fetch that is asked again begins from zero |
 | `brought nothing` three times in a row | three requests in a row brought no byte at all | the two rows above, by what they say. A range that brought *some* bytes never ends a fetch |
-| `cost N request(s) for M range(s), which is all one file gets` | every range brought a handful of bytes and the file was getting nowhere — twice the file's ranges plus three is the bound | the link: it is up but delivering almost nothing. §6 |
+| `last stop: …; H of S held, N of M request(s) made no headway, which is all one file gets` | N requests each brought under 8 kB, or nothing, and N is all a file gets — twice its ranges plus three | *A fetch that crawls* below: the words after `last stop:` are the reason, read against the table above |
+| `last stop: …; H of S held after 900 s and M request(s), which is all the time one fetch gets` | the fetch was moving, and a quarter of an hour was not enough for it | the same: the words after `last stop:` |
+| `cost N request(s) for M range(s), which is all one file gets` | **a board on 0.7.20 or older**, saying the first of the two rows above without the reason. On 19 December it was memory both times it was seen | cut the board's power, and ask for the update again as soon as it is online. That is what got Risskov through |
 | `no reply` | no status line came back at all | §6: the board cannot reach the server |
 | `http 404` | there is no such release, or this board may not see it | the release on meshmaster.dk, not the board |
+
+### A fetch that crawls, and the two bounds that end one
+
+On 19 December two V3 boards refused a release twice each with *cost 53
+request(s) for 25 range(s), which is all one file gets*. Nearly every request had
+stopped part-way through its 64 kB and been asked on from where it stopped: the
+fetch was moving, and it ran out of requests because every request counted. The
+refusal said what the fetch had cost and not why its ranges stopped.
+
+Since the release of task p1.39-109 **a request that moved the file forward costs
+nothing, however short of its range it stopped.** Moving it forward is 8 kB: the
+slot holds at least 8 192 bytes more than the most it ever held in this fetch, or
+all that was asked for at the file's end. A request that did not — one that
+brought nothing, one that brought a handful of bytes, one whose `200` sent the
+slot back to zero — costs one, as every request did before, and a file gets twice
+its ranges plus three of those. And a fetch gets a quarter of an hour in all.
+
+So the same boards with the same heap now fetch the release, slowly, and say so:
+
+```
+[10:33:07] I fetch: range 0-65535 stopped at 15440 of 65536 bytes: client -5, tls -0x7f00, block 14000, no memory; asking on from 15440 (15440 of 1590112 held)
+...
+[10:33:48] I update: fetching: 404912 of 1590112, 16 of 16 request(s) short: client -5, tls -0x7f00, block 14000, no memory
+...
+[10:35:44] I fetch: fetched 0.7.21, 1590112 bytes, sha 4f2a91c0b7d2e5a8... in 157412 ms: 66 request(s), 64 for the file, 0 failure(s), 63 short range(s), 0 restart(s)
+```
+
+The console has a line a request, as it always had. **The journal on the board's
+*Firmware* tab has at most three**: `fetching` again when the file passes a
+quarter, a half and three quarters, and only when a range has stopped short
+since the last one — how far the file is, how many of the requests so far stopped
+short, and the last stop's own words. A fetch whose ranges all came whole writes
+none of them, so a journal with a second `fetching` in it is a board to look at
+even when the update went through.
+
+A fetch that does not get there ends in one of two sentences, and both begin
+with the reason:
+
+```
+[10:43:11] E update: fetch: last stop: client -5, tls -0x7f00, block 14000, no memory; 1203984 of 1590112 held, 53 of 201 request(s) made no headway, which is all one file gets
+[10:48:07] E update: fetch: last stop: client -11, block 90412; 771200 of 1590112 held after 900 s and 58 request(s), which is all the time one fetch gets
+```
+
+The journal's last line is the first 96 characters of that sentence: the words
+after `last stop:` and how far the file was are always inside it, and what is
+cut off is the end — the counts, which the console has. `no range stopped` in
+their place means every request brought all it was asked for and the link was
+simply too slow.
+
+What to do, by the words after `last stop:`:
+
+| they say | what it is | what to do |
+|---|---|---|
+| `no memory`, `tls -0x7f00`, or a `block` under about 20 000 | the heap could not hold a TLS record's buffer, so each connection was lost at the first full record and the next request paid a handshake | **cut the board's power and ask for the update again as soon as it is online**: a fresh heap is what cured it on 19 December. A board that cannot be reached with a hand wants the `status` `heap` line sent on instead |
+| `client -11` or `client -5` with a healthy `block` | the link dropped the connection or went silent | §6, and ask again when the window is better. A fetch that is asked again begins from zero |
+| `http 5xx`, `no reply` | the server, or the way to it | §6; nothing on the board |
+| `no range stopped` | only in the *time* sentence: the link moved under 1.8 kB a second | §6 |
+
+The numbers, for a release of 1.59 MB, which is 25 ranges: 53 requests may make
+no headway, at most 195 can make it, and the last of the one kind ends the fetch
+before the last of the other, so **247 requests at the very most** where it was
+53 — ten minutes at the 2.4 s a request those boards took. The quarter of an
+hour is looked at between two requests, so a fetch ends one request after it at
+the latest. **The observer's slots are down for all of it** (above), which is the
+price of a fetch that crawls: up to a quarter of an hour without them, where a
+fetch that works is a minute.
 
 ### Switching to it, and the ten minutes that decide
 
