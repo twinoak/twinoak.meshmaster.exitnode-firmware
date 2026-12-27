@@ -1214,8 +1214,9 @@ struct BigBench {
 
   static const uint32_t kSize = 4u * 65536u;  // 262 144: the bytes the server counted for Aarhus C
 
-  BigBench() {
-    file.resize(kSize);
+  // `size` is task p1.39-109's: a file of a V3's own size, for the bound as the board has it.
+  explicit BigBench(uint32_t size = kSize) {
+    file.resize(size);
     uint32_t x = 0x1a2b3c4du;
     for (size_t i = 0; i < file.size(); i++) {
       x = x * 1664525u + 1013904223u;
@@ -1231,7 +1232,7 @@ struct BigBench {
     // The `ota` entry's size, which is the first "size": 4096 of the file above it.
     const size_t sizeAt = manifest.find("\"size\": 4096");
     EXPECT_NE(std::string::npos, sizeAt);
-    manifest.replace(sizeAt, std::strlen("\"size\": 4096"), "\"size\": " + std::to_string(kSize));
+    manifest.replace(sizeAt, std::strlen("\"size\": 4096"), "\"size\": " + std::to_string(size));
     serveManifest(server, manifest);
 
     path = std::string(kBase) + "/files/" + sha;
@@ -1243,9 +1244,11 @@ struct BigBench {
     fetcher.setLimits(limits);
   }
 
-  const FetchResult& run() {
+  // `msAStep` is what the clock moves between two steps: a request's own time, where a test is
+  // about how long a fetch takes.
+  const FetchResult& run(uint32_t msAStep = 10) {
     fetcher.start(kBase, 1000);
-    for (int i = 0; i < 400 && fetcher.running(); i++) fetcher.step(1000 + 10 * (i + 1));
+    for (uint32_t i = 0; i < 400 && fetcher.running(); i++) fetcher.step(1000 + msAStep * (i + 1));
     EXPECT_FALSE(fetcher.running()) << "the fetch never ended";
     return fetcher.result();
   }
@@ -1349,7 +1352,9 @@ TEST(WhyARangeStopped, AFailureThatARangeBroughtBytesAfterDoesNotCountTowardsThe
 TEST(WhyARangeStopped, TheBoundOnOneFilesRequestsEndsAFetchThatIsGettingNowhere) {
   // One byte a range, for ever: no request brings nothing, so no try is ever spent, and the only
   // thing that ends it is deliverable 5's bound - twice the file's ranges plus the tries. The
-  // fixture is 4 096 bytes in ranges of 1 024: four ranges, so eight plus three is eleven.
+  // fixture is 4 096 bytes in ranges of 1 024: four ranges, so eight plus three is eleven. Since
+  // task p1.39-109 the bound counts the requests that made no headway, which every one of these
+  // is, so it ends where it ended; the sentence is 109's.
   Bench b("heltec_v3", 1024);
   ScriptedServer::Twist oneByte;
   oneByte.deliver = 1;
@@ -1360,7 +1365,8 @@ TEST(WhyARangeStopped, TheBoundOnOneFilesRequestsEndsAFetchThatIsGettingNowhere)
   EXPECT_EQ(11u, r.fileRequestBound);
   EXPECT_EQ(11u, r.fileRequests);
   EXPECT_EQ(0u, r.failures);
-  EXPECT_NE(nullptr, std::strstr(r.why, "cost 11 request(s) for 4 range(s)")) << r.why;
+  EXPECT_EQ(11u, r.noHeadway);
+  EXPECT_NE(nullptr, std::strstr(r.why, "11 of 11 request(s) made no headway")) << r.why;
   EXPECT_NE(nullptr, std::strstr(r.why, "all one file gets")) << r.why;
   EXPECT_EQ(1, b.slot.spoiled) << "and what is in the slot will not boot";
 }
@@ -1383,6 +1389,220 @@ TEST(WhyARangeStopped, DescribeStopSaysTheThreeNumbersAndNothingWhenThereAreNone
   plain.largestFreeBlock = 100000;
   mm::update::describeStop(plain, line, sizeof(line));
   EXPECT_STREQ("block 100000", line);
+}
+
+// ---------------------------------------------------------------------------------------------
+// A fetch that moves is not refused (task p1.39-109)
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+
+// Why a range stopped on a board short of memory, as 68's line says it.
+ScriptedServer::Twist stoppedAt(uint32_t bytes) {
+  ScriptedServer::Twist t;
+  t.deliver = bytes;
+  t.bodyReturnKnown = true;
+  t.bodyReturn = -5;     // HTTPC_ERROR_CONNECTION_LOST
+  t.tlsError = -0x7F00;  // MBEDTLS_ERR_SSL_ALLOC_FAILED
+  t.outOfMemory = true;
+  t.largestFreeBlock = 14000;
+  return t;
+}
+
+// What 19 December looked like from the board: every request stopping after one, two or three TLS
+// records. A record carries 16 384 bytes and the first of an answer carries the headers too,
+// which is why Aarhus C's range of 20 November stopped at 48 208 and not at 49 152.
+const uint32_t kPieces[] = {15440, 15440, 31824, 15440, 48208};
+
+}  // namespace
+
+TEST(AFetchThatMoves, TheTraceOfNineteenDecemberTwentyFiveRangesEachArrivingInPiecesCompletes) {
+  // The fixture's 4 096 bytes in ranges of 164 is twenty-five ranges, which is what 0.7.17 was to
+  // a V3, and so the same bound: twice twenty-five and three more. Every request stops part-way,
+  // at the 19 December pieces brought down to this scale (164 for 65 536, and 20 for the 8 192
+  // that headway is). Before task 109 this fetch was refused at its 53rd request with the file
+  // four fifths held; it is fetched, judged and recorded.
+  Bench b("heltec_v3", 164);
+  Fetcher::Limits limits;
+  limits.rangeBytes = 164;
+  limits.headwayBytes = 20;
+  b.fetcher.setLimits(limits);
+  for (uint32_t i = 0; i < 190; i++) {
+    b.server.byFileRequest[i] = stoppedAt(kPieces[i % 5] * 164u / 65536u);  // 38, 38, 79, 38, 120
+  }
+
+  const FetchResult& r = b.run();
+  ASSERT_EQ(Ending::Fetched, r.ending) << static_cast<int>(r.check) << ": " << r.why;
+  EXPECT_EQ(53u, r.fileRequestBound) << "twenty-five ranges, as on 19 December";
+  EXPECT_LT(53u, r.fileRequests) << "which is more than that fetch was allowed";
+  EXPECT_EQ(0u, r.noHeadway) << "and not one of them counted against the bound: each moved the file";
+  EXPECT_EQ(r.fileRequests - 1, r.shortRanges) << "every request but the last stopped part-way";
+  EXPECT_EQ(0u, r.failures);
+  EXPECT_EQ(b.ota, b.slot.bytes);
+  EXPECT_TRUE(mm::update::loadRecord(b.record).judged);
+  EXPECT_STREQ("client -5, tls -0x7f00, block 14000, no memory", r.lastStop);
+}
+
+TEST(AFetchThatMoves, TheSameTraceAtAV3sOwnSizeIsHeldWholeWithTheBoardsOwnNumbers) {
+  // And with nothing scaled: 1 600 000 bytes, which is twenty-five ranges of 64 kB, the board's
+  // own limits, and the pieces as they were. The file is this test's own and not an image, so the
+  // descriptor refuses it at the very end (check 5) - after every byte of it is in the slot, which
+  // is what this test is about.
+  BigBench b(1600000u);
+  for (uint32_t i = 0; i < 200; i++) b.server.byFileRequest[i] = stoppedAt(kPieces[i % 5]);
+
+  const FetchResult& r = b.run();
+  EXPECT_EQ(53u, r.fileRequestBound);
+  EXPECT_EQ(65u, r.fileRequests) << "sixty-five requests, where fifty-three was all a file got";
+  EXPECT_EQ(0u, r.noHeadway);
+  EXPECT_EQ(Ending::Check, r.ending) << r.why;
+  EXPECT_EQ(5, r.check) << "not a spent bound: " << r.why;
+  // Check 5 is made over the whole file read back out of the slot, and check 4 before it is the
+  // file's SHA-256: so every byte was there. A refused image then has its first sector erased,
+  // which is why the comparison here begins after it.
+  ASSERT_EQ(b.file.size(), b.slot.bytes.size());
+  EXPECT_TRUE(std::equal(b.file.begin() + 0x1000, b.file.end(), b.slot.bytes.begin() + 0x1000))
+      << "the whole file, byte for byte, behind the erased sector";
+  EXPECT_EQ(1, b.slot.spoiled);
+}
+
+TEST(AFetchThatMoves, AServerThatBringsNothingIsRefusedAtTheCountItIsRefusedAtToday) {
+  // Three requests that bring nothing, and the fetch ends at the third with 68's own sentence.
+  {
+    Bench b;
+    ScriptedServer::Twist nothing;
+    nothing.deliverNothing = true;
+    for (uint32_t i = 0; i < 40; i++) b.server.byFileRequest[i] = nothing;
+    const FetchResult& r = b.run();
+    EXPECT_EQ(Ending::Fetch, r.ending);
+    EXPECT_EQ(3u, r.fileRequests);
+    EXPECT_EQ(3u, r.failuresInARow);
+    EXPECT_NE(nullptr, std::strstr(r.why, "(3 failure(s), which is all this fetch gets)")) << r.why;
+  }
+  // And where the run of three is broken every time - nothing, a byte, nothing, a byte - each of
+  // the two still costs one of the file's bound, as each did before 109: four ranges, so twice
+  // four and three more, and the fetch ends at its eleventh request as it always did.
+  {
+    Bench b("heltec_v3", 1024);
+    ScriptedServer::Twist nothing;
+    nothing.deliverNothing = true;
+    ScriptedServer::Twist oneByte;
+    oneByte.deliver = 1;
+    for (uint32_t i = 0; i < 40; i++) b.server.byFileRequest[i] = i % 2 == 0 ? nothing : oneByte;
+    const FetchResult& r = b.run();
+    EXPECT_EQ(Ending::Fetch, r.ending);
+    EXPECT_EQ(11u, r.fileRequestBound);
+    EXPECT_EQ(11u, r.fileRequests);
+    EXPECT_EQ(11u, r.noHeadway);
+    EXPECT_EQ(6u, r.failures);
+    EXPECT_NE(nullptr, std::strstr(r.why, "which is all one file gets")) << r.why;
+  }
+  // A `200` that sends the slot back to zero and stops short of where it had been made no
+  // headway either, however much it brought: measured from the most the slot ever held, or a
+  // server that answered every range with the start of the whole file would be asked for ever.
+  {
+    Bench b("heltec_v3", 1024);
+    ScriptedServer::Twist again;
+    again.ignoreRange = true;
+    again.deliver = 2048;
+    for (uint32_t i = 1; i < 40; i++) b.server.byFileRequest[i] = again;
+    const FetchResult& r = b.run();
+    EXPECT_EQ(Ending::Fetch, r.ending) << r.why;
+    EXPECT_EQ(11u, r.noHeadway);
+    // The first range whole, the first 200 past it to 2 048, and then eleven that got nowhere.
+    EXPECT_EQ(13u, r.fileRequests);
+  }
+}
+
+TEST(AFetchThatMoves, TheWorstCaseTheRuleAllowsEndsInTheRequestsAndTheTimeTheReportSays) {
+  // Twenty-five whole ranges of 64 kB, the board's own limits, and the server the rule is worst
+  // against: every request that makes headway brings exactly the 8 192 bytes that is headway and
+  // not a byte more, and when one more of them would complete the file, every request brings one
+  // byte - which is not *nothing*, so no run of three ever ends it. 199 that moved and the 53 the
+  // bound allows: 252 requests, and no order of answers gets a 253rd.
+  const uint32_t kSize = 25u * 65536u;
+  {
+    BigBench b(kSize);
+    for (uint32_t i = 0; i < 199; i++) b.server.byFileRequest[i] = stoppedAt(8192);
+    ScriptedServer::Twist oneByte = stoppedAt(1);
+    oneByte.bodyReturn = -11;
+    oneByte.largestFreeBlock = 1000000;
+    for (uint32_t i = 199; i < 400; i++) b.server.byFileRequest[i] = oneByte;
+
+    // 2.4 s a request, which is what Risskov's failing tries took on 19 December.
+    const FetchResult& r = b.run(2400);
+    EXPECT_EQ(Ending::Fetch, r.ending) << r.why;
+    EXPECT_EQ(53u, r.fileRequestBound);
+    EXPECT_EQ(53u, r.noHeadway);
+    EXPECT_EQ(252u, r.fileRequests);
+    EXPECT_GT(15u * 60u * 1000u, r.elapsedMs) << "ten minutes and a little, inside the quarter of an hour";
+    EXPECT_GE(257u * 2400u, r.elapsedMs) << "252 requests and the four steps around them";
+    EXPECT_EQ(1, b.slot.spoiled);
+
+    // The refusal: the last stop's words, how far the file is, and both inside a journal note.
+    const std::string front = "last stop: client -11, tls -0x7f00, block 1000000, no memory; 1630261 of 1638400 held";
+    EXPECT_EQ(0u, std::string(r.why).find(front)) << r.why;
+    EXPECT_GE(mm::update::kMaxNoteLen, front.size());
+    EXPECT_NE(nullptr, std::strstr(r.why, "53 of 252 request(s) made no headway, which is all one file gets"))
+        << r.why;
+  }
+  // And the time. The same server on a link where a request takes 4 s would need seventeen
+  // minutes for its 252; the fetch ends at the first look after fifteen, one request late at most.
+  {
+    BigBench b(kSize);
+    for (uint32_t i = 0; i < 199; i++) b.server.byFileRequest[i] = stoppedAt(8192);
+    for (uint32_t i = 199; i < 400; i++) b.server.byFileRequest[i] = stoppedAt(1);
+
+    const FetchResult& r = b.run(4000);
+    EXPECT_EQ(Ending::Fetch, r.ending) << r.why;
+    EXPECT_LE(15u * 60u * 1000u, r.elapsedMs);
+    EXPECT_GE(15u * 60u * 1000u + 4000u, r.elapsedMs) << "one request after the bound, and no more";
+    EXPECT_GT(252u, r.fileRequests);
+    EXPECT_NE(nullptr, std::strstr(r.why, "which is all the time one fetch gets")) << r.why;
+    EXPECT_EQ(0u, std::string(r.why).find("last stop: client -5, tls -0x7f00, block 14000, no memory; "))
+        << r.why;
+    EXPECT_EQ(1, b.slot.spoiled);
+  }
+}
+
+TEST(AFetchThatMoves, ARefusalForASpentBoundHoldsTheLastStopsWordsAndFitsAJournalNote) {
+  // One byte a request and the stop's four words with it. The refusal begins with them - what
+  // 19 December's *cost 53 request(s) for 25 range(s)* did not say at all - and what an ask writes
+  // into its journal is the first 96 characters of this sentence (update/Ask.cpp).
+  Bench b("heltec_v3", 1024);
+  ScriptedServer::Twist oneByte = stoppedAt(1);
+  for (uint32_t i = 0; i < 40; i++) b.server.byFileRequest[i] = oneByte;
+
+  const FetchResult& r = b.run();
+  ASSERT_EQ(Ending::Fetch, r.ending) << r.why;
+  const std::string note = std::string(r.why).substr(0, mm::update::kMaxNoteLen);
+  EXPECT_EQ(0u, note.find("last stop: client -5, tls -0x7f00, block 14000, no memory; 11 of 4096 held")) << note;
+  EXPECT_NE(nullptr, std::strstr(r.why, "11 of 11 request(s) made no headway, which is all one file gets"))
+      << r.why;
+
+  // The longest the words can be with the numbers a board says - a client code of two digits, a
+  // TLS error of four hex digits, a block of seven - and a file of seven: still inside the note.
+  mm::update::HttpAnswer worst;
+  worst.bodyReturnKnown = true;
+  worst.bodyReturn = -11;
+  worst.tlsError = -0x7F00;
+  worst.largestFreeBlock = 9999999;
+  worst.outOfMemory = true;
+  char words[64];
+  mm::update::describeStop(worst, words, sizeof(words));
+  const std::string longest = std::string("last stop: ") + words + "; 9999999 of 9999999 held";
+  EXPECT_GE(mm::update::kMaxNoteLen, longest.size()) << longest;
+  EXPECT_GE(sizeof(r.lastStop) - 1, std::strlen(words)) << "and the words are kept whole";
+
+  // A request that stopped for a reason with no body to describe says that reason.
+  Bench c("heltec_v3", 1024);
+  ScriptedServer::Twist busy;
+  busy.status = 503;
+  c.server.byFileRequest[0] = busy;
+  c.server.byFileRequest[1] = busy;
+  const FetchResult& rc = c.run();
+  EXPECT_EQ(Ending::Fetched, rc.ending) << rc.why;
+  EXPECT_STREQ("http 503", rc.lastStop);
 }
 
 // ---------------------------------------------------------------------------------------------

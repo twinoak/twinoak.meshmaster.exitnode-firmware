@@ -19,7 +19,10 @@
 //                 board restarts. The ask goes on after that restart, and a table that is not
 //                 `two` then ends it `stuck`;
 //   fetching      task 59, into the slot that is not running. Its ending is the refusal `fetch`,
-//                 or `check` with the number of the check that refused it;
+//                 or `check` with the number of the check that refused it. A fetch whose ranges
+//                 stop part-way writes `fetching` again as it passes each quarter of the file,
+//                 with how far it is and the last stop's words: three entries at the most, and
+//                 none for a fetch whose ranges all came whole (task p1.39-109);
 //   switching     task 60: the boot choice, the restart, and the ten minutes the new image then
 //                 has to start the mesh, join the WiFi and reach the server. `committed` when it
 //                 does, `rolledBack` when it does not.
@@ -338,6 +341,8 @@ class Asked final : public IUpdateProvider {
   // The request, once the server can be reached. Called again every pass until it can be.
   void startTheFetch();
   void watchTheFetch();
+  // A fetch that crawls, in the journal: how far it is, a quarter of the file at a time.
+  void noteTheCrawl();
   void beginSwitching();
   void watchTheTrial();
   void end(AskOutcome outcome, AskRefusal refusal, uint8_t check, const char* fmt, ...)
@@ -365,6 +370,11 @@ class Asked final : public IUpdateProvider {
   UpdateAsk waiting_;
   // Deliverable 5's latch, which is RAM and not the store: a trial is one boot.
   bool provedByHeartbeat_ = false;
+  // What the journal has said of the fetch that is running: the quarter of the file it last wrote
+  // an entry at, and the short ranges the fetch had counted then. RAM, as a fetch is: one that a
+  // restart interrupted begins again from zero, and so do these.
+  uint8_t crawlQuarter_ = 0;
+  uint32_t crawlShort_ = 0;
 
   // What the heartbeat's member points at for the length of one heartbeat.
   char step_[kMaxStepLen + 1] = {0};
