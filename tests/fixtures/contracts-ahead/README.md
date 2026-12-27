@@ -1,11 +1,11 @@
 # The fixtures that wait
 
-**None waits today.** Everything this side needs is in the copied tree
-([`tests/fixtures/contracts/`](../contracts/README.md)), which is the contract.
-Thirty-five have waited here, and every one of them came across as the bytes that
-had waited - the last twenty-five in the sync of 27 December (task p1.39-106),
-which is the table below. The directory stays, because the two repositories'
-piles will run side by side again.
+**Two wait today**, both task p1.39-107's: a claim of a read that asks no `ver`
+and no `board`, and the report of its result. Everything else this side needs is
+in the copied tree ([`tests/fixtures/contracts/`](../contracts/README.md)), which
+is the contract. Thirty-five have waited here before them, and every one of those
+came across as the bytes that had waited - the last twenty-five in the sync of
+27 December (task p1.39-106), which is the second table below.
 
 **Not a copy — ever.** Every file here is an envelope of the agent protocol that
 twinoak/meshmaster.dk has not put on its `master` at the time the task that needs
@@ -30,7 +30,32 @@ waiting file and its test then stay, and the difference is a task of its own.
 
 | File | Written for | From meshmaster.dk's | Why it waits |
 |---|---|---|---|
-| *none* | | | |
+| `ClaimedJobConfigReadNoFacts.json` | task p1.39-107 | task p4.74-337 | not landed there on 27 December: its pile ran the same night. A claim of a `config.read` whose payload is `{"keys":["name"],"facts":false}` |
+| `JobResultReportConfigReadNoFacts.json` | task p1.39-107 | task p4.74-337 | the same. The report of that read's result: `values` with the one key, and no `firmware` and no `board` |
+
+**These two were written from words, not from a line.** Until now a task carried
+the fixture's bytes; this contract names the two files and says what each holds,
+and "each side writes them from these words in its own fixtures' form". So a
+difference at the sync is not by itself a wire the two ends disagree on - it may
+be a sample value one side chose and the other did not. What the contract fixes,
+and what the sync must find the same:
+
+- the claim's `type` is `config.read` and its `payload` is exactly
+  `{"keys":["name"],"facts":false}`;
+- the report's `data` has `values` with the one key `name`, and neither a
+  `firmware` nor a `board` member.
+
+What this side chose, and takes from meshmaster.dk's file if that one differs:
+
+- **the claim** is `ClaimedJob.json` with its `type` and its `payload` changed and
+  nothing else moved - so it still says class `guest`, a guest password and an
+  idempotency key that names a `status`. It is the shape and not a plausible
+  claim: a `config.read` is claimed at admin. A test holds it to exactly that
+  (`WaitingFixtures.TheNoFactsClaimIsTheCopiedClaimWithItsTypeAndItsPayload`);
+- **the report** is `JobResultReport.json`'s envelope with `clientId` `e7cb`
+  (the next after the copied tree's `e7ca`), `transactions` 2, the `data`
+  `{"values":{"name":"Grenaa Chimney #1"},"raw":[]}` and a `log` of this side's
+  own words.
 
 ## What has waited, and where it went
 
@@ -61,7 +86,9 @@ firmware reads and meshmaster.dk writes in none.
 
 ## Adding one
 
-1. Write the file here, from the one line the task carries, with the single
+1. Write the file here, from the one line the task carries (or, where the
+   contract gives words and no line, from those words: say so in *What waits*,
+   as task p1.39-107's two do), with the single
    trailing newline every fixture of the copied tree has. Do not touch
    `tests/fixtures/contracts/` and do not run a sync.
 2. Add its line to `kWaiting` in

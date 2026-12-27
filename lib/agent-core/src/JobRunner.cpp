@@ -2306,7 +2306,13 @@ Outcome JobRunner::runConfigRead(const ClaimedJob& job, Context& ctx, size_t& da
     if (std::strcmp(keys[i], kAclKey) == 0) wantsAcl = true;
     if (std::strcmp(keys[i], kRegionsKey) == 0) wantsRegions = true;
   }
-  g_log.add("%d key(s), %s list", keyCount, job.hasConfigKeys ? "the claim's" : "the default");
+  // **`facts: false`** (task p1.39-107): the keys and nothing after them. The firmware and the
+  // board were known before this read, and each line after a key is one more answer that has to
+  // come home for the key's value to count - a line that is not answered ends the read. The
+  // snapshot's `firmware` and `board` then stay empty, and an empty one is not written.
+  const int extraCount = job.configFacts ? kConfigReadExtraCount : 0;
+  g_log.add("%d key(s), %s list%s", keyCount, job.hasConfigKeys ? "the claim's" : "the default",
+            job.configFacts ? "" : ", and no ver and no board: the claim says facts false");
 
   // `regions` first, as the .NET handler reads it, so the two snapshots have the same order.
   if (wantsRegions) {
@@ -2320,7 +2326,7 @@ Outcome JobRunner::runConfigRead(const ClaimedJob& job, Context& ctx, size_t& da
   char command[kMaxConfigKeyLen + 8];
   char what[kMaxConfigKeyLen + 16];
   char line[kMaxConfigRawLen + 1];
-  for (int i = 0; i < keyCount + kConfigReadExtraCount; i++) {
+  for (int i = 0; i < keyCount + extraCount; i++) {
     const bool extra = i >= keyCount;
     const char* key = extra ? kConfigReadExtras[i - keyCount] : keys[i];
     if (!extra && (std::strcmp(key, kAclKey) == 0 || std::strcmp(key, kRegionsKey) == 0)) continue;
