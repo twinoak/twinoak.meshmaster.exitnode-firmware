@@ -24,9 +24,6 @@
 #ifndef FIXTURES_DIR
 #error "FIXTURES_DIR must be defined; platformio.ini's [env:native] does it"
 #endif
-#ifndef AHEAD_FIXTURES_DIR
-#error "AHEAD_FIXTURES_DIR must be defined; platformio.ini's [env:native] does it"
-#endif
 
 namespace {
 
@@ -43,14 +40,6 @@ std::string read(const fs::path& path) {
 }
 
 std::string fixture(const std::string& name) { return read(fs::path(FIXTURES_DIR) / (name + ".json")); }
-
-// A fixture that **waits** (tests/fixtures/contracts-ahead/): an envelope written here from the
-// line of the task that needs it, because meshmaster.dk has not landed it yet. Read exactly as a
-// copied one is, from the directory `[env:native]` names, and compared with the copied file byte
-// for byte the day the sync brings it (task p1.29-86).
-std::string waiting(const std::string& name) {
-  return read(fs::path(AHEAD_FIXTURES_DIR) / (name + ".json"));
-}
 
 // The second job of the pair: telemetry for the same repeater, grouped with the first, at class
 // `acl` - which is the material these four types ever carry, the granted level and no secret.
@@ -580,13 +569,13 @@ TEST(Claim, TheFourteenTypesAreTheOnesThisFirmwareAdvertisesInTheFixturesOrder) 
 // ---------------------------------------------------------------------------------------------
 // The firmware level in a claim (task p1.36-103; meshmaster.dk's task p4.66-301)
 
-// **tests/fixtures/contracts-ahead/ClaimedJobFirmwareLevel.json**, read with the firmware's own
+// **ClaimedJobFirmwareLevel.json**, read with the firmware's own
 // parser: the `none` claim with `,"firmwareLevel":2` before its closing brace, which is the
-// contract's own line about the bytes. The waiting fixture beside it - the same claim without the
-// member - is what every server of today sends, and it must read as *nothing is known*.
-TEST(Claim, TheFirmwareLevelOfTheWaitingFixtureIsReadAndAbsentIsNothingKnown) {
+// contract's own line about the bytes. `ClaimedJobLoginNone.json` beside it - the same claim without
+// the member - is what a server that knows no level sends, and it must read as *nothing is known*.
+TEST(Claim, TheFirmwareLevelOfTheFixtureIsReadAndAbsentIsNothingKnown) {
   const std::string head = "{\"serverTime\":\"2026-09-18T10:00:03Z\",\"jobs\":[";
-  std::string reply = head + waiting("ClaimedJobFirmwareLevel") + "," + waiting("ClaimedJobLoginNone") + "]}";
+  std::string reply = head + fixture("ClaimedJobFirmwareLevel") + "," + fixture("ClaimedJobLoginNone") + "]}";
   mm::ClaimedJob jobs[mm::kClaimMax];
   int count = 0;
   uint32_t serverTime = 0;
@@ -641,9 +630,7 @@ TEST(Claim, AFirmwareLevelThatIsNotAByteIsReadAsAbsent) {
 // ---------------------------------------------------------------------------------------------
 // route.flood (task p1.29-86; meshmaster.dk's task p4.58-282)
 
-// The payload is **tests/fixtures/contracts-ahead/RouteFloodPayload.json** until meshmaster.dk's
-// task 282 lands and the sync brings the real file (that directory's README, and this pile's
-// FOLLOWUPS.md): one optional member, a region's name for this one flood. Read here with the
+// The payload is **RouteFloodPayload.json**: one optional member, a region's name for this one flood. Read here with the
 // firmware's own parser, with the scope and without it.
 TEST(Claim, TheRouteFloodPayloadsScopeIsReadAndAbsentIsNoScopeAtAll) {
   const std::string head = "{\"serverTime\":\"2026-09-18T10:00:03Z\",\"jobs\":[";
@@ -651,7 +638,7 @@ TEST(Claim, TheRouteFloodPayloadsScopeIsReadAndAbsentIsNoScopeAtAll) {
       ",\"repeater\":{\"id\":17,\"label\":\"x\",\"publicKey\":\"a1b2\"},\"credentialClass\":\"guest\","
       "\"leaseUntil\":\"2026-09-18T10:02:03Z\",\"timeouts\":{\"perHopMs\":4000,\"loginMs\":8000},\"payload\":";
 
-  std::string reply = head + "{\"id\":40,\"type\":\"route.flood\"" + common + waiting("RouteFloodPayload") + "}," +
+  std::string reply = head + "{\"id\":40,\"type\":\"route.flood\"" + common + fixture("RouteFloodPayload") + "}," +
                       "{\"id\":41,\"type\":\"route.flood\"" + common + "{}}]}";
   mm::ClaimedJob jobs[mm::kClaimMax];
   int count = 0;

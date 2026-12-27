@@ -18,10 +18,6 @@
 #error "FIXTURES_DIR must be defined; platformio.ini's [env:native] does it"
 #endif
 
-#ifndef AHEAD_FIXTURES_DIR
-#error "AHEAD_FIXTURES_DIR must be defined; platformio.ini's [env:native] does it"
-#endif
-
 namespace {
 
 std::string readOne(const std::string& dir, const char* name) {
@@ -32,10 +28,6 @@ std::string readOne(const std::string& dir, const char* name) {
 }
 
 std::string readFixture(const char* name) { return readOne(FIXTURES_DIR, name); }
-
-// A fixture of tests/fixtures/contracts-ahead/: written here from the task's own line while
-// meshmaster.dk has not landed its own, and compared byte for byte at the sync.
-std::string readWaitingFixture(const char* name) { return readOne(AHEAD_FIXTURES_DIR, name); }
 
 }  // namespace
 
@@ -472,18 +464,16 @@ std::string replyAroundConsole(const std::string& consoleMember) {
 
 }  // namespace
 
-TEST(ConsoleReplyMember, TheWaitingFixtureReadsIntoTheStructFieldForField) {
-  const std::string json = readWaitingFixture("HeartbeatReplyConsole.json");
-  ASSERT_FALSE(json.empty())
-      << "tests/fixtures/contracts-ahead/HeartbeatReplyConsole.json is missing";
+TEST(ConsoleReplyMember, TheFixtureReadsIntoTheStructFieldForField) {
+  const std::string json = readFixture("HeartbeatReplyConsole.json");
+  ASSERT_FALSE(json.empty()) << "run tools/sync-fixtures.ps1";
 
   mm::HeartbeatReply r;
   char err[128] = {0};
   ASSERT_TRUE(mm::parseHeartbeatReply(json.data(), json.size(), r, err, sizeof err)) << err;
   EXPECT_STREQ("2026-09-23T14:00:01Z", r.serverTime);
   EXPECT_EQ(15, r.pollIntervalS)
-      << "the contract's own interval while an ask is out, which is what meshmaster.dk's copy of "
-         "this fixture carries";
+      << "the contract's own interval while an ask is out, which is what the fixture carries";
   EXPECT_TRUE(r.jobsWaiting) << "an ask is no reason to hold back the work that waits";
   ASSERT_TRUE(r.hasConsole);
   EXPECT_FALSE(r.consoleRefused);
@@ -492,17 +482,17 @@ TEST(ConsoleReplyMember, TheWaitingFixtureReadsIntoTheStructFieldForField) {
   EXPECT_STREQ("status", r.console.ask.command);
 }
 
-// The three waiting fixtures nest: the member's file is what sits under `console` in the reply's
+// The three fixtures nest: the member's file is what sits under `console` in the reply's
 // file, and the ask's file is what sits under `ask` in the member's. The parser is held to the
 // files and not to a transcription of them.
 TEST(ConsoleReplyMember, TheNestedFixturesAreTheMemberAndItsAsk) {
-  const std::string member = withoutTheNewline(readWaitingFixture("ConsoleReply.json"));
-  const std::string ask = withoutTheNewline(readWaitingFixture("ConsoleAsk.json"));
+  const std::string member = withoutTheNewline(readFixture("ConsoleReply.json"));
+  const std::string ask = withoutTheNewline(readFixture("ConsoleAsk.json"));
   ASSERT_FALSE(member.empty());
   ASSERT_FALSE(ask.empty());
   EXPECT_NE(std::string::npos, member.find(ask)) << "ConsoleReply.json nests ConsoleAsk.json";
 
-  const std::string reply = withoutTheNewline(readWaitingFixture("HeartbeatReplyConsole.json"));
+  const std::string reply = withoutTheNewline(readFixture("HeartbeatReplyConsole.json"));
   EXPECT_NE(std::string::npos, reply.find(member))
       << "HeartbeatReplyConsole.json nests ConsoleReply.json";
 
@@ -618,9 +608,9 @@ TEST(ConsoleReplyMember, AReplyMayCarryBothAConsoleAndASettings) {
 
 // `follow` is the member's second thing and a **state**: true in every reply while a person is
 // following this board's log, absent otherwise, with or without an ask beside it.
-TEST(ConsoleReplyFollow, TheWaitingFixtureIsTheMemberOfAFollowAndReadsIntoTheStruct) {
-  const std::string member = withoutTheNewline(readWaitingFixture("ConsoleReplyFollow.json"));
-  ASSERT_FALSE(member.empty()) << "tests/fixtures/contracts-ahead/ConsoleReplyFollow.json is missing";
+TEST(ConsoleReplyFollow, TheFixtureIsTheMemberOfAFollowAndReadsIntoTheStruct) {
+  const std::string member = withoutTheNewline(readFixture("ConsoleReplyFollow.json"));
+  ASSERT_FALSE(member.empty()) << "run tools/sync-fixtures.ps1";
   const std::string json = replyAroundConsole(member);
   mm::HeartbeatReply r;
   char err[128] = {0};

@@ -172,8 +172,8 @@ inline std::vector<std::string> keysOf(const std::string& json) {
 // A run therefore follows its variant's shape **with these appended**, which says both things at
 // once: the variant's own order, and that these come after all of it. That the appended order is
 // the contract's is not a claim of this header's -
-// `WaitingFixtures.ThePathsOfAJobAreTheResultsOwnMembersAfterEverythingElse` and
-// `WaitingFixtures.TheResultsFirmwareLevelIsTheResultWithTheMemberLast` hold the two samples to
+// `ContractFixtures.ThePathsOfAJobAreTheResultsOwnMembersAfterEverythingElse` and
+// `ContractFixtures.TheResultsFirmwareLevelIsTheResultWithTheMemberLast` hold the two samples to
 // `JobResultReport.json` plus exactly these, in this order.
 inline std::string withTheLastMembers(std::string fixtureJson) {
   while (!fixtureJson.empty() && fixtureJson.back() != '}') fixtureJson.pop_back();

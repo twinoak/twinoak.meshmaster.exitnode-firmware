@@ -33,7 +33,18 @@ disagree.
 
 ## v0.7.21
 
-Nothing yet.
+**No method of any interface moved**, `kMeshReplyDataCap` and `kMeshPathCap` are
+where they were, and the library reads a repeater's replies against MeshCore
+`companion-v1.19.0` (`a2921870`), as 0.7.20 did. Nothing here stops your tree
+compiling, and nothing the library sends or accepts moved.
+
+- **Did the fixtures' manifest commit move?** **Yes**, `d1fe99b` → `9282960`, 109
+  files to 141 (task p1.39-106), and **no existing file's bytes changed**.
+  Twenty-five of the thirty-two are the ones that had waited in
+  `tests/fixtures/contracts-ahead/`, each the same bytes as the file that waited:
+  if your tests read one from there, read it from `tests/fixtures/contracts/` now.
+  The other seven ask nothing of the library, and five of those are the Walter's
+  own job types ([`docs/library.md`](docs/library.md) §9.1).
 
 ## v0.7.20
 
