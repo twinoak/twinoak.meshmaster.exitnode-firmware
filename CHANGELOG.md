@@ -52,6 +52,22 @@ and neither `ver` nor `board`** (task p1.39-107; meshmaster.dk's task p4.74-337,
 version the library **accepts** that it did not, and it changes what it sends only
 for a claim that says so:
 
+**`clock.sync` sets a repeater's clock only when `IClock::fromNetwork()` is true**
+(task p1.39-108), where it asked `hasTime()`. No method moved and nothing of yours
+stops compiling, but **what your `IClock` answers now decides more**:
+
+- while `fromNetwork()` is false a `clock.sync` is `failed` with nothing sent - no
+  login, no `time` line - exactly as with no time, and its log says
+  `this board's time is not the network's yet (<sourceName()>)`;
+- the result's `repeaterClock`/`agentClock` pair is left out on the same answer,
+  where it was left out only with no time;
+- the leases and the dating of kept adverts ask `hasTime()` as they did.
+
+If your clock can hold a time kept across a reset or a sleep, make sure
+`fromNetwork()` turns true once the network or the server has confirmed it, or
+such a board never syncs a clock. `AgentClock` now counts a kept time found within
+five seconds of the server's as the server's.
+
 - **`ClaimedJob::configFacts`** is new, `true` unless the payload's `facts` is the
   boolean `false`. Nothing of yours stops compiling; `sizeof(mm::ClaimedJob)` is
   what it was.

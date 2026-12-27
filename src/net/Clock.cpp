@@ -84,7 +84,18 @@ bool AgentClock::takeServerTime(uint32_t serverEpoch, int32_t& difference) {
     }
     return false;
   }
-  if (hasTime() && magnitude <= kToleranceS) return false;
+  if (hasTime() && magnitude <= kToleranceS) {
+    // A time kept across a reset that the server's own agrees with has now been checked against
+    // the network, which is all fromNetwork() says of a time (task p1.39-108). Left as "rtc" it
+    // would stay so for as long as SNTP is blocked and the two agree - and `clock.sync` sets a
+    // repeater's clock from the network's time only. The clock itself is not moved.
+    if (source_ == Source::Rtc) {
+      source_ = Source::Server;
+      LOG_I("clock: the time kept across the reset is %ld s from the server's: it is the server's from here",
+            static_cast<long>(difference));
+    }
+    return false;
+  }
 
   rtc_->setCurrentTime(serverEpoch);
   source_ = Source::Server;

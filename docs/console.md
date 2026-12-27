@@ -1247,7 +1247,12 @@ own walk, step by step, with the lines to copy back.
    every later task budgets from. After ten minutes the handshake count should
    still be a handful while the call count has climbed.
 5. Block UDP 123 at the router and reboot: `no time` until the config call,
-   then `clock: ... from the server (corrected by ... s)`.
+   then `clock: ... from the server (corrected by ... s)`. Restart with `reboot`
+   and UDP 123 still blocked: `clock: ... kept by the RTC across the reset`,
+   `status` says `(rtc)`, and at the config call
+   `clock: the time kept across the reset is N s from the server's: it is the server's from here`
+   and `status` says `(server)` - or the `corrected by` line when the two are
+   more than five seconds apart.
 6. The loop: `server` shows the last heartbeat, when the next is due, the poll
    interval the server answered (30 s or 120 s) and the counters. The exit
    node's page on meshmaster.dk goes *online* within one interval.
@@ -1303,7 +1308,12 @@ own walk, step by step, with the lines to copy back.
     (`OK - Advert sent`, and the board hears the advert within the minute -
     `mesh` shows it), `time <unix>` (`OK - clock set: HH:MM - D/M/Y UTC`, or
     `(ERR: clock cannot go backwards)` recorded as the refusal it is; the value
-    sent is this board's clock, so `status` must show a time from SNTP first).
+    sent is this board's clock, and only once that came off the network: `status`
+    must show a time marked `(sntp)` or `(server)` first. On `(rtc)` - a time kept
+    across a restart that nothing has checked yet - or with no time, the job is
+    `failed` with nothing sent, and its log says
+    `this board's time is not the network's yet (rtc)`; a sync that did set says
+    `'time <unix>' (sntp): OK - clock set: …`).
     **Reboot** only with the cable in: the job is `ok` as *sent* on silence, the
     log says why no restore was sent, and the next status read confirms it by
     the uptime on the server.

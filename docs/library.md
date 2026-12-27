@@ -1268,8 +1268,8 @@ Arduino and the ESP-IDF directly, and nothing more.
 |---|---|
 | `hasTime()` | False while nothing has set the clock. Then `now()` is 0 and **no lease has run out** — a job is not refused for want of a clock |
 | `now()` | UNIX seconds, 0 while `!hasTime()` |
-| `fromNetwork()` | The time came off the network (SNTP, or the server's own) rather than being kept across a reset. With the link up, that is what proves the link, which lowers the backoff ceiling to two minutes |
-| `sourceName()` | One word for a job's log: `"sntp"`, `"server"`, `"rtc"`, `"none"` |
+| `fromNetwork()` | The time came off the network (SNTP, or the server's own) rather than being kept across a reset. With the link up, that is what proves the link, which lowers the backoff ceiling to two minutes. **It is also what `clock.sync` asks before it sets a repeater's clock, and what a result's pair of clocks asks before it is reported** (task p1.39-108): while it is false a `clock.sync` is `failed` with nothing sent, as with no time at all, because MeshCore's `time` refuses to go backwards and a repeater set ahead from an unchecked clock cannot be set back by the same line. So do not leave it false for a kept time the network has since confirmed: this board counts a kept time found within five seconds of the server's as the server's from then on |
+| `sourceName()` | One word for a job's log: `"sntp"`, `"server"`, `"rtc"`, `"none"`. A `clock.sync` writes it beside the value it set, and beside its reason when it set nothing |
 | `takeServerTime(serverEpoch, difference&)` | Offered the server's time by every config reply, heartbeat reply and claim. Return true when you took it; `difference` is server minus local *before* any change, for the log. A time that already came off the network should win over it — that is this board's rule and a sensible one |
 
 **The log is the third seam of this header and is not a method.** `mm::logf`
