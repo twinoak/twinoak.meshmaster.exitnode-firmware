@@ -7,13 +7,10 @@
 //
 // From F-01 on, the tests that round-trip the agent's envelopes read the same files.
 //
-// The second half of this file is tests/fixtures/contracts-ahead/, the envelopes a task writes
-// here from its own line while meshmaster.dk has not landed them. **`kWaiting` below names every
-// one of them**, each beside the bytes its task carries: `RouteFloodPayload.json`, the payload of
-// the job type task p1.29-86 built, from the contract text that repository's task p4.58-282 carries
-// word for word; the console's six (task p1.31-88), from its task p4.63-291; and so on down to the
-// three members of a job's paths (task p1.34-99), the firmware level a claim carries (task
-// p1.36-103) and the one a result says (task p1.37-104).
+// The last part of this file is tests/fixtures/contracts-ahead/, the envelopes a task writes here
+// from its own line while meshmaster.dk has not landed them. **`kWaiting` below names every one of
+// them**, each beside the bytes its task carries. Nothing waits today: the twenty-five that did came
+// across in task p1.39-106's sync, every one the same bytes.
 
 #include <gtest/gtest.h>
 
@@ -279,405 +276,16 @@ TEST(ContractFixtures, TheNestedOnesAreHeldVerbatimByTheirEnvelope) {
   EXPECT_EQ(body.substr(0, body.size() - 1), heartbeat.substr(0, body.size() - 1))
       << "AgentHeartbeatUpdate.json is no longer AgentHeartbeat.json plus the update member";
 }
-
-// ---------------------------------------------------------------------------------------------
-// The fixtures that wait (task p1.15-56)
-//
-// `tests/fixtures/contracts-ahead/` is **not** a copy: each file there is an envelope written
-// here from the line of the task that needs it, because the two repositories' piles run at the
-// same time and meshmaster.dk has not put it on its master. `tools/sync-fixtures.ps1` does not
-// touch the directory and MANIFEST.txt does not list it. What this suite can hold such a file to
-// is the bytes: they are the task's line exactly, so that when the sync brings the real file the
-// two can be compared byte for byte and a wire the two ends do not agree on is found before any
-// release.
-//
-// **Nineteen wait today**, and the ten before them came across in two syncs - the neighbours result
-// and the update's five on 19 November (tasks p1.15-56 and p1.15-61), and the four claims and
-// answers of tasks p1.20-69 and p1.20-70 in task p1.25-77's sync, each the same bytes as the line
-// that had waited. A task that writes a waiting fixture adds `{"Name.json", kName}` to `kWaiting`,
-// with the line it carries above it, and `NoneOfThemIsUnaccountedFor` fails until it does.
-
-struct Waiting {
-  const char* name;
-  const char* line;
-};
-
-// `RouteFloodPayload` (task p1.29-86; meshmaster.dk's task p4.58-282): the payload of
-// `route.flood`, whose one member is optional - a region's name for this one flood, as an exit
-// node's own `flood.scope` may be one, and never `*`. A payload that names none is `{}`, which is
-// the bytes `DiscoverPayload.json` already carries in the copied tree and is not a file of its
-// own; the scope is what this sample is for.
-const char kRouteFloodPayload[] = "{\"scope\":\"dk-jylland\"}\n";
-
-// The console's six (task p1.31-88; meshmaster.dk's task p4.63-291): what a board answers when
-// MeshMaster asks it what its console would print. The heartbeat's member and the heartbeat that
-// carries it, the member of a reply and the ask inside it, the whole reply, and the one result.
-// Every one of them is the line its task carries word for word; the two that are built from
-// another file - the heartbeat and the whole reply - are `AgentHeartbeat.json` with the member
-// appended and `HeartbeatReplySettings.json`'s own shape with `console` in place of `settings`,
-// which is how the update's pair and the settings' were written here before them. The whole
-// reply's `pollIntervalS` is **15** and not the 30 of every other reply fixture, because the
-// contract's own sentence is that the interval is 15 while an ask is out - which is what
-// meshmaster.dk's copy of this file carries (task p4.63-291, landed 17 December; see the report
-// and this pile's FOLLOWUPS.md).
-const char kHeartbeatConsole[] =
-    "{\"commands\":[\"status\",\"mesh\",\"server\",\"jobs\",\"sessions\",\"errors\",\"reboots\",\"dump\","
-    "\"update\",\"get\",\"get mqtt.status\",\"reboot\"]}\n";
-const char kConsoleAsk[] = "{\"id\":31,\"command\":\"status\"}\n";
-const char kConsoleReply[] = "{\"ask\":{\"id\":31,\"command\":\"status\"}}\n";
-const char kConsoleResult[] =
-    "{\"at\":\"2026-12-16T17:40:12Z\",\"output\":\"firmware  0.7.14\\r\\nboard     heltec_v3\\r\\n\","
-    "\"cut\":false}\n";
-const char kHeartbeatReplyConsole[] =
-    "{\"serverTime\":\"2026-09-23T14:00:01Z\",\"budget\":{\"maxTransactionsPerMinute\":2,"
-    "\"minGapSeconds\":20},\"pollIntervalS\":15,\"jobsWaiting\":true,"
-    "\"console\":{\"ask\":{\"id\":31,\"command\":\"status\"}}}\n";
-const char kAgentHeartbeatConsole[] =
-    "{\"agentVersion\":\"0.3.1\",\"transport\":\"onboard\",\"at\":\"2026-09-23T14:00:00Z\","
-    "\"companionPublicKey\":\"a1b2\",\"companionFirmware\":\"v1.17.1\",\"radio\":{\"freqMHz\":869.618,"
-    "\"bwKHz\":62.5,\"sf\":8,\"cr\":8},\"jobTypes\":[\"status\",\"telemetry\",\"neighbours\","
-    "\"config.read\",\"config.apply\",\"cli\",\"trace\",\"discover\",\"advert.request\",\"clock.sync\","
-    "\"password.set\",\"acl.set\",\"reboot\"],\"budget\":{\"maxTransactionsPerMinute\":2,"
-    "\"minGapSeconds\":20},\"companionConnected\":true,\"queueDepth\":0,\"errors\":{\"uplink\":0},"
-    "\"board\":\"heltec_v3\",\"nextCheckInS\":3600,\"maxTransactionsThisWake\":12,"
-    "\"console\":{\"commands\":[\"status\",\"mesh\",\"server\",\"jobs\",\"sessions\",\"errors\","
-    "\"reboots\",\"dump\",\"update\",\"get\",\"get mqtt.status\",\"reboot\"]}}\n";
-
-// And the log's three (task p1.31-89; meshmaster.dk's task p4.63-293, which had not landed on that
-// repository's `master` when this one ran): one post of a followed log, and the two members the
-// follow adds a field to. Every one of them is the line its task carries word for word. The two
-// members are **variants** and not new envelopes - `HeartbeatConsole.json` with `log` and
-// `ConsoleReply.json`'s shape with `follow` - so they nest in nothing and nothing nests them.
-//
-// **All three were compared with the generated file** on 17 December, off that repository's own
-// task branch rather than its `master` (the clone beside this one), and all three are the same
-// bytes. The sync still has to happen when 293 lands, because a branch is not a contract.
-const char kConsoleLog[] =
-    "{\"at\":\"2026-12-16T17:40:12Z\",\"run\":2863311530,\"first\":1841,\"lost\":12,"
-    "\"text\":\"[17:39:58] D sample line one\\r\\n[17:40:01] I sample line two\\r\\n\"}\n";
-const char kHeartbeatConsoleLog[] =
-    "{\"commands\":[\"status\",\"mesh\",\"server\",\"jobs\",\"sessions\",\"errors\",\"reboots\",\"dump\","
-    "\"update\",\"get\",\"get mqtt.status\",\"reboot\"],\"log\":true}\n";
-const char kConsoleReplyFollow[] = "{\"follow\":true}\n";
-
-// And the region load's five (task p1.33-96; meshmaster.dk's task p4.64-294): the claim's member,
-// each `state` the result's member can carry, and the member itself as a record of its own.
-// Unlike the ten above these were **copied from that repository's `master`** (`07f9d97`, the clone
-// beside this one, 17 December) rather than written here from a task's line, so the comparison a
-// waiting fixture waits for is already done and these bytes are the contract's own. They wait all
-// the same because `tools/sync-fixtures.ps1` is not this task's to run: the set it brings also
-// carries the console's nine and task p1.29-86's flood sample into the copied tree, and those are
-// the `[next]` items of pile 1.31's FOLLOWUPS.md to repoint. The sixth file of that task,
-// `CliPayloadCloseRegionLoad.json`, is the server's own tick on a `cli` payload and no envelope
-// this firmware reads, so nothing here holds it.
-const char kClaimedJobCloseRegionLoad[] =
-    "{\"id\":12345,\"type\":\"status\",\"repeater\":{\"id\":17,\"label\":\"Grenaa Chimney #1\","
-    "\"publicKey\":\"a1b2\"},\"credentialClass\":\"guest\",\"leaseUntil\":\"2026-09-18T10:02:03Z\","
-    "\"timeouts\":{\"perHopMs\":8000,\"loginMs\":16000},\"payload\":{},"
-    "\"credential\":{\"guestPassword\":\"guest-pw-sample\"},\"path\":{\"hops\":[\"a1\",\"7f\"],"
-    "\"source\":\"advert\",\"learnedAt\":\"2026-09-18T10:00:00Z\"},"
-    "\"idempotencyKey\":\"schedule:17:status:2026-09-18T10:00Z\",\"groupWith\":[12346],"
-    "\"closeRegionLoad\":true}\n";
-
-const char kJobResultReportRegionClosed[] =
-    "{\"clientId\":\"e7c5\",\"outcome\":\"ok\",\"startedAt\":\"2026-09-18T10:00:05Z\","
-    "\"finishedAt\":\"2026-09-18T10:00:09Z\",\"pathUsed\":[\"a1\",\"7f\"],\"hops\":2,\"rttMs\":4210,"
-    "\"transactions\":2,\"data\":{\"batteryMv\":4012,\"noiseFloorDbm\":-112,\"lastRssi\":-97,"
-    "\"lastSnr\":6.25,\"uptimeS\":864000,\"txQueueLen\":0,\"packets\":{\"recv\":12345,\"sent\":6789,"
-    "\"recvFlood\":900,\"recvDirect\":11445,\"sentFlood\":12,\"sentDirect\":6777},\"airtimeS\":1234,"
-    "\"dups\":{\"flood\":3,\"direct\":0},\"errors\":{\"eventsFull\":0,\"txFail\":2},\"firmware\":\"v1.17.1\","
-    "\"nodeName\":\"Grenaa Chimney #1\",\"ownerInfo\":\"TwinOak\"},"
-    "\"log\":\"login (guest) try 1: ok; the line that ends a region load,"
-    " try 1: no reply; try 2: ok - loaded 7 regions\",\"regionLoad\":{\"state\":\"closed\",\"tries\":2,"
-    "\"regions\":7}}\n";
-
-const char kJobResultReportRegionNone[] =
-    "{\"clientId\":\"e7c6\",\"outcome\":\"ok\",\"startedAt\":\"2026-09-18T10:00:05Z\","
-    "\"finishedAt\":\"2026-09-18T10:00:09Z\",\"pathUsed\":[\"a1\",\"7f\"],\"hops\":2,\"rttMs\":4210,"
-    "\"transactions\":2,\"data\":{\"batteryMv\":4012,\"noiseFloorDbm\":-112,\"lastRssi\":-97,"
-    "\"lastSnr\":6.25,\"uptimeS\":864000,\"txQueueLen\":0,\"packets\":{\"recv\":12345,\"sent\":6789,"
-    "\"recvFlood\":900,\"recvDirect\":11445,\"sentFlood\":12,\"sentDirect\":6777},\"airtimeS\":1234,"
-    "\"dups\":{\"flood\":3,\"direct\":0},\"errors\":{\"eventsFull\":0,\"txFail\":2},\"firmware\":\"v1.17.1\","
-    "\"nodeName\":\"Grenaa Chimney #1\",\"ownerInfo\":\"TwinOak\"},"
-    "\"log\":\"login (guest) try 1: ok; the line that ends a region load, try 1: ok - Unknown command\","
-    "\"regionLoad\":{\"state\":\"none\",\"tries\":1}}\n";
-
-const char kJobResultReportRegionUnanswered[] =
-    "{\"clientId\":\"e7c7\",\"outcome\":\"unreachable\",\"startedAt\":\"2026-12-17T09:00:00Z\","
-    "\"finishedAt\":\"2026-12-17T09:01:12Z\",\"pathUsed\":[\"a1\",\"7f\"],\"hops\":2,\"transactions\":4,"
-    "\"log\":\"login (admin) try 1: ok; the line that ends a region load,"
-    " try 1: no reply; try 2: no reply; try 3: no reply\",\"failedAt\":\"request\","
-    "\"regionLoad\":{\"state\":\"unanswered\",\"tries\":3}}\n";
-
-const char kRegionLoadReport[] = "{\"state\":\"closed\",\"tries\":2,\"regions\":7}\n";
-
-// And a job on the access list's four (task p1.33-97; meshmaster.dk's task p4.64-296): the
-// heartbeat member's own heartbeat, the claim's member, and the two words the result's member can
-// carry. Like the region load's five these were **copied** from the generated files beside this
-// clone rather than written here from a task's line - and, like the log's three, off that
-// repository's own **task branch** (`e501057`, 18 December) rather than its `master`, because the
-// two piles ran within a day of each other. So the comparison a waiting fixture waits for is done
-// and these bytes are the contract's own; the sync still has to happen when 296 lands, because a
-// branch is not a contract. The heartbeat is `AgentHeartbeat.json` with the member appended, which
-// is what makes the member an addition to the heartbeat rather than a heartbeat of its own; the
-// claim is **not** `ClaimedJob.json` plus a member, because the pair that earns the word is an
-// `acl` pair at admin and the base fixture's is a guest one.
-const char kAgentHeartbeatAccessList[] =
-    "{\"agentVersion\":\"0.3.1\",\"transport\":\"onboard\",\"at\":\"2026-09-23T14:00:00Z\",\"companio"
-    "nPublicKey\":\"a1b2\",\"companionFirmware\":\"v1.17.1\",\"radio\":{\"freqMHz\":869.618,\"bwKHz\""
-    ":62.5,\"sf\":8,\"cr\":8},\"jobTypes\":[\"status\",\"telemetry\",\"neighbours\",\"config.read\","
-    "\"config.apply\",\"cli\",\"trace\",\"discover\",\"advert.request\",\"clock.sync\",\"password.set"
-    "\",\"acl.set\",\"reboot\"],\"budget\":{\"maxTransactionsPerMinute\":2,\"minGapSeconds\":20},\"co"
-    "mpanionConnected\":true,\"queueDepth\":0,\"errors\":{\"uplink\":0},\"board\":\"heltec_v3\",\"nex"
-    "tCheckInS\":3600,\"maxTransactionsThisWake\":12,\"accessList\":true}\n";
-
-const char kClaimedJobLoginNone[] =
-    "{\"id\":12345,\"type\":\"status\",\"repeater\":{\"id\":17,\"label\":\"Grenaa Chimney #1\",\"publ"
-    "icKey\":\"a1b2\"},\"credentialClass\":\"acl\",\"leaseUntil\":\"2026-09-18T10:02:03Z\",\"timeouts"
-    "\":{\"perHopMs\":8000,\"loginMs\":16000},\"payload\":{},\"credential\":{\"acl\":3},\"path\":{\"h"
-    "ops\":[\"a1\",\"7f\"],\"source\":\"advert\",\"learnedAt\":\"2026-09-18T10:00:00Z\"},\"idempotenc"
-    "yKey\":\"schedule:17:status:2026-09-18T10:00Z\",\"groupWith\":[12346],\"login\":\"none\"}\n";
-
-const char kJobResultReportLoginNone[] =
-    "{\"clientId\":\"e7c8\",\"outcome\":\"ok\",\"startedAt\":\"2026-09-18T10:00:05Z\",\"finishedAt\":"
-    "\"2026-09-18T10:00:09Z\",\"pathUsed\":[\"a1\",\"7f\"],\"hops\":2,\"rttMs\":4210,\"transactions\""
-    ":1,\"data\":{\"batteryMv\":4012,\"noiseFloorDbm\":-112,\"lastRssi\":-97,\"lastSnr\":6.25,\"uptim"
-    "eS\":864000,\"txQueueLen\":0,\"packets\":{\"recv\":12345,\"sent\":6789,\"recvFlood\":900,\"recvD"
-    "irect\":11445,\"sentFlood\":12,\"sentDirect\":6777},\"airtimeS\":1234,\"dups\":{\"flood\":3,\"di"
-    "rect\":0},\"errors\":{\"eventsFull\":0,\"txFail\":2},\"firmware\":\"v1.17.1\",\"nodeName\":\"Gre"
-    "naa Chimney #1\",\"ownerInfo\":\"TwinOak\"},\"log\":\"no login (acl 3, on the entry); status req"
-    " 1 try; 4.2 s\",\"login\":\"none\"}\n";
-
-const char kJobResultReportLoginAfterSilence[] =
-    "{\"clientId\":\"e7c9\",\"outcome\":\"ok\",\"startedAt\":\"2026-09-18T10:00:05Z\",\"finishedAt\":"
-    "\"2026-09-18T10:00:09Z\",\"pathUsed\":[\"a1\",\"7f\"],\"hops\":2,\"rttMs\":4210,\"transactions\""
-    ":3,\"data\":{\"batteryMv\":4012,\"noiseFloorDbm\":-112,\"lastRssi\":-97,\"lastSnr\":6.25,\"uptim"
-    "eS\":864000,\"txQueueLen\":0,\"packets\":{\"recv\":12345,\"sent\":6789,\"recvFlood\":900,\"recvD"
-    "irect\":11445,\"sentFlood\":12,\"sentDirect\":6777},\"airtimeS\":1234,\"dups\":{\"flood\":3,\"di"
-    "rect\":0},\"errors\":{\"eventsFull\":0,\"txFail\":2},\"firmware\":\"v1.17.1\",\"nodeName\":\"Gre"
-    "naa Chimney #1\",\"ownerInfo\":\"TwinOak\"},\"log\":\"no login (acl 3, on the entry); status req"
-    " 2 tries: no reply; blank login try 1: ok (admin); status req 1 try; 9.1 s\",\"repeaterClockS\":"
-    "1763038890,\"agentClockS\":1763038800,\"login\":\"afterSilence\"}\n";
-
-// **The way home a flood proved** (task p1.34-98; meshmaster.dk's task p4.65-297, which was being
-// written in the clone beside this one while this task ran). The reply to a flooded request carries
-// two paths: its payload names the hops the request went **out** by, and the packet itself arrives
-// with the hops it came **home** by, in the order travelled - not to be reversed. `PathInfo.Home` is
-// that second path, and it is a property declared **after** that record's three positional
-// parameters, which is where a C# record puts one: so the member is written after `hops`, `source`
-// and `learnedAt` and not beside `hops`, and the contract's own sample shows it beside `hops` only
-// because that sample carries neither of the middle two.
-//
-// **Copied, not written** (task p1.34-99): meshmaster.dk's task p4.65-297 landed on that
-// repository's `master` on 18 December as `5bbffa5`, so these are the bytes its own generator
-// writes and no longer a reading of the contract's line. Task p1.34-98 had written two from the
-// line while that work sat uncommitted in the clone beside this one, and the comparison it owed is
-// done: `ClaimedJobPathHome.json` is the same bytes to the byte, and the result fixture is **not** -
-// it is generated under the name `DiscoverResultHome.json`, from job 83257's own hops and the day
-// they were learned rather than from `DiscoverResult.json`'s sample. The waiting file was corrected
-// to the copied bytes and renamed with them, exactly as task p1.31-88 corrected
-// `HeartbeatReplyConsole.json`: a fixture that is not the other end's bytes is a wire the two ends
-// do not agree on, and that is found before a release and not after one.
-//
-// `ClaimedJobPathHome` is still the one of the four that **this server never sends**: its own task's
-// test holds that no claim carries `path.home`, and the file exists because this firmware reads the
-// shape.
-const char kDiscoverResultHome[] =
-    "{\"path\":{\"hops\":[\"6933\",\"89b8\"],\"source\":\"login\",\"learnedAt\":\"2026-12-17T14:08:00"
-    "Z\",\"home\":[\"89b8\",\"6933\"]},\"loggedInAs\":\"admin\"}\n";
-
-// **The claim's firmware level is the `none` claim with the member last** (task p1.36-103). The
-// contract's line says the bytes outright: `ClaimedJobLoginNone.json` with `,"firmwareLevel":2`
-// before the closing brace. So the two waiting files are held to each other here, which is what
-// makes this file the `none` claim plus one member rather than a claim of its own - and the member
-// is **after** `login`, last of the envelope, as every member a task adds to a claim has been.
-TEST(WaitingFixtures, TheFirmwareLevelIsTheNoneClaimWithTheMemberLast) {
-  const std::string level = read_file(ahead_dir() / "ClaimedJobFirmwareLevel.json");
-  const std::string none = read_file(ahead_dir() / "ClaimedJobLoginNone.json");
-  ASSERT_FALSE(level.empty());
-  ASSERT_FALSE(none.empty());
-
-  std::string head = none;
-  while (!head.empty() && (head.back() == '\n' || head.back() == '\r')) head.pop_back();
-  ASSERT_EQ('}', head.back());
-  head.pop_back();
-  EXPECT_EQ(head + ",\"firmwareLevel\":2}\n", level)
-      << "ClaimedJobFirmwareLevel.json is no longer ClaimedJobLoginNone.json plus the one member";
-
-  // Last of the envelope, after the word that earns it: a job that logs in takes its own login's
-  // answer, so the level only ever travels beside `login: none`.
-  EXPECT_NE(std::string::npos, level.find(",\"login\":\"none\",\"firmwareLevel\":2}"));
-  // And a number, not a word: `FIRMWARE_VER_LEVEL` is a byte of the login reply.
-  EXPECT_EQ(std::string::npos, level.find("\"firmwareLevel\":\""));
-}
-
-// **The result's firmware level is the ok result with the member last** (task p1.37-104). The
-// contract's line says the bytes outright: `JobResultReport.json` with `,"firmwareLevel":2` before
-// the closing brace - and that base is in the **copied** tree, so this holds a waiting file to a
-// file of the contract itself. The member goes **after** `air`, which is where `JobResultReport`'s
-// own parameter order ends, and `JobResultReport.json` carries neither `air` nor this: both are
-// absent by contract and live on named second samples.
-TEST(WaitingFixtures, TheResultsFirmwareLevelIsTheResultWithTheMemberLast) {
-  const std::string level = read_file(ahead_dir() / "JobResultReportFirmwareLevel.json");
-  const std::string base = read_file(fixtures_dir() / "JobResultReport.json");
-  ASSERT_FALSE(level.empty());
-  ASSERT_FALSE(base.empty()) << "run tools/sync-fixtures.ps1";
-
-  std::string head = base;
-  while (!head.empty() && (head.back() == '\n' || head.back() == '\r')) head.pop_back();
-  ASSERT_EQ('}', head.back());
-  head.pop_back();
-  EXPECT_EQ(head + ",\"firmwareLevel\":2}\n", level)
-      << "JobResultReportFirmwareLevel.json is no longer JobResultReport.json plus the one member";
-
-  // The base is byte for byte what it was: the member is absent by contract, so the copied tree
-  // puts it on a sample of its own and leaves the ok result alone.
-  EXPECT_EQ(base.find("\"firmwareLevel\""), std::string::npos)
-      << "JobResultReport.json carries the member, and it is absent by contract";
-
-  // Its own keys are the base's keys and then this one, last.
-  const std::vector<std::string> want = keys_of(base);
-  const std::vector<std::string> got = keys_of(level);
-  ASSERT_EQ(got.size(), want.size() + 1) << level;
-  for (std::size_t i = 0; i < want.size(); i++) EXPECT_EQ(got[i], want[i]) << "member " << i;
-  EXPECT_EQ(got.back(), "firmwareLevel");
-
-  // And a number, not a word: `FIRMWARE_VER_LEVEL` is one byte of a login reply.
-  EXPECT_EQ(std::string::npos, level.find("\"firmwareLevel\":\""));
-}
-
-// **The paths of a job in a result** (task p1.34-99; the same task of that repository): `pathHome`
-// and `pathHomeFrom` say which way back this job told and where its hops came from, and `air` says
-// what the first hop was heard doing with its packets. All three are **absent by contract**, so the
-// copied tree carries them on a named second sample and `JobResultReport.json` is byte for byte what
-// it was; `JobAir.json` is the member as a record of its own, as `RegionLoadReport.json` is.
-const char kJobResultReportPaths[] =
-    "{\"clientId\":\"e7ca\",\"outcome\":\"ok\",\"startedAt\":\"2026-09-18T10:00:05Z\",\"finishedAt\":"
-    "\"2026-09-18T10:00:09Z\",\"pathUsed\":[\"a1\",\"7f\"],\"hops\":2,\"rttMs\":4210,\"transactions\""
-    ":2,\"data\":{\"batteryMv\":4012,\"noiseFloorDbm\":-112,\"lastRssi\":-97,\"lastSnr\":6.25,\"uptim"
-    "eS\":864000,\"txQueueLen\":0,\"packets\":{\"recv\":12345,\"sent\":6789,\"recvFlood\":900,\"recvD"
-    "irect\":11445,\"sentFlood\":12,\"sentDirect\":6777},\"airtimeS\":1234,\"dups\":{\"flood\":3,\"di"
-    "rect\":0},\"errors\":{\"eventsFull\":0,\"txFail\":2},\"firmware\":\"v1.17.1\",\"nodeName\":\"Gre"
-    "naa Chimney #1\",\"ownerInfo\":\"TwinOak\"},\"log\":\"login (guest) try 1: ok; way back 6933 (fl"
-    "ood), 1435 ms to clear; status req 1 try (direct via 6933, relayed); 4.2 s\",\"pathHome\":[\"693"
-    "3\"],\"pathHomeFrom\":\"flood\",\"air\":{\"sent\":12,\"relayHeard\":10,\"asked\":7,\"answered\":"
-    "1}}\n";
-
-const char kJobAir[] =
-    "{\"sent\":12,\"relayHeard\":10,\"asked\":7,\"answered\":1}\n";
-
-const char kClaimedJobPathHome[] =
-    "{\"id\":12345,\"type\":\"status\",\"repeater\":{\"id\":17,\"label\":\"Grenaa Chimney #1\",\"publ"
-    "icKey\":\"a1b2\"},\"credentialClass\":\"guest\",\"leaseUntil\":\"2026-09-18T10:02:03Z\",\"timeou"
-    "ts\":{\"perHopMs\":8000,\"loginMs\":16000},\"payload\":{},\"credential\":{\"guestPassword\":\"gu"
-    "est-pw-sample\"},\"path\":{\"hops\":[\"a1\",\"7f\"],\"source\":\"advert\",\"learnedAt\":\"2026-0"
-    "9-18T10:00:00Z\",\"home\":[\"7f\",\"a1\"]},\"idempotencyKey\":\"schedule:17:status:2026-09-18T10"
-    ":00Z\",\"groupWith\":[12346]}\n";
-
-// **The firmware level in a claim** (task p1.36-103; meshmaster.dk's task p4.66-301). A job the
-// server marks `login: none` makes no login, so it never sees the login reply the repeater's
-// FIRMWARE_VER_LEVEL comes in - and its console lines went bare for it. The claim now says the
-// level the repeater's last answered login carried, and such a job takes it for what a login
-// would have told it. **Written here from the contract's line, not copied**: that repository's
-// pile 4.66 had run its task 298 and no more when this one ran, so the member exists in no
-// generated file yet. The line is exact about the bytes - `ClaimedJobLoginNone.json` with
-// `,"firmwareLevel":2` before the closing brace - which is what makes a reading of a line as
-// good as a copy until the sync proves it.
-const char kClaimedJobFirmwareLevel[] =
-    "{\"id\":12345,\"type\":\"status\",\"repeater\":{\"id\":17,\"label\":\"Grenaa Chimney #1\",\"publ"
-    "icKey\":\"a1b2\"},\"credentialClass\":\"acl\",\"leaseUntil\":\"2026-09-18T10:02:03Z\",\"timeouts"
-    "\":{\"perHopMs\":8000,\"loginMs\":16000},\"payload\":{},\"credential\":{\"acl\":3},\"path\":{\"h"
-    "ops\":[\"a1\",\"7f\"],\"source\":\"advert\",\"learnedAt\":\"2026-09-18T10:00:00Z\"},\"idempotenc"
-    "yKey\":\"schedule:17:status:2026-09-18T10:00Z\",\"groupWith\":[12346],\"login\":\"none\",\"firmw"
-    "areLevel\":2}\n";
-
-// **The firmware level in a result** (task p1.37-104; meshmaster.dk's task p4.66-301, whose
-// `JobResultReport` record carries the member, and its task p4.67-303, which generates this
-// sample). A login's answer carries MeshCore's `FIRMWARE_VER_LEVEL` in its ninth byte, and this
-// firmware has read it since meshmaster.dk's task p4.30-181 and told nobody - so the server could
-// keep no level for a pair and the claim of task p1.36-103 could carry none. The result says it
-// now, last of the envelope, where `JobResultReport`'s own parameter order ends.
-//
-// **Written here from the contract's line, not copied**: that repository's task 303 had not run
-// when this one did, so the member is in its record and in no generated file. The line is exact
-// about the bytes - `JobResultReport.json` with `,"firmwareLevel":2` before the closing brace -
-// and the base is the **copied** fixture, so the test below holds this file to the contract's own
-// bytes plus one member rather than to a transcription of 598 of them.
-const char kJobResultReportFirmwareLevel[] =
-    "{\"clientId\":\"e7c1\",\"outcome\":\"ok\",\"startedAt\":\"2026-09-18T10:00:05Z\",\"finishedAt"
-    "\":\"2026-09-18T10:00:09Z\",\"pathUsed\":[\"a1\",\"7f\"],\"hops\":2,\"rttMs\":4210,\"transacti"
-    "ons\":2,\"data\":{\"batteryMv\":4012,\"noiseFloorDbm\":-112,\"lastRssi\":-97,\"lastSnr\":6.25,"
-    "\"uptimeS\":864000,\"txQueueLen\":0,\"packets\":{\"recv\":12345,\"sent\":6789,\"recvFlood\":90"
-    "0,\"recvDirect\":11445,\"sentFlood\":12,\"sentDirect\":6777},\"airtimeS\":1234,\"dups\":{\"flo"
-    "od\":3,\"direct\":0},\"errors\":{\"eventsFull\":0,\"txFail\":2},\"firmware\":\"v1.17.1\",\"nod"
-    "eName\":\"Grenaa Chimney #1\",\"ownerInfo\":\"TwinOak\"},\"log\":\"login ok (session reused); "
-    "status req 1 try; 4.2 s\",\"firmwareLevel\":2}\n";
-
-const std::vector<Waiting> kWaiting = {
-    {"RouteFloodPayload.json", kRouteFloodPayload},
-    {"HeartbeatConsole.json", kHeartbeatConsole},
-    {"AgentHeartbeatConsole.json", kAgentHeartbeatConsole},
-    {"ConsoleReply.json", kConsoleReply},
-    {"ConsoleAsk.json", kConsoleAsk},
-    {"HeartbeatReplyConsole.json", kHeartbeatReplyConsole},
-    {"ConsoleResult.json", kConsoleResult},
-    {"ConsoleLog.json", kConsoleLog},
-    {"HeartbeatConsoleLog.json", kHeartbeatConsoleLog},
-    {"ConsoleReplyFollow.json", kConsoleReplyFollow},
-    {"ClaimedJobCloseRegionLoad.json", kClaimedJobCloseRegionLoad},
-    {"JobResultReportRegionClosed.json", kJobResultReportRegionClosed},
-    {"JobResultReportRegionNone.json", kJobResultReportRegionNone},
-    {"JobResultReportRegionUnanswered.json", kJobResultReportRegionUnanswered},
-    {"RegionLoadReport.json", kRegionLoadReport},
-    {"AgentHeartbeatAccessList.json", kAgentHeartbeatAccessList},
-    {"ClaimedJobLoginNone.json", kClaimedJobLoginNone},
-    {"JobResultReportLoginNone.json", kJobResultReportLoginNone},
-    {"JobResultReportLoginAfterSilence.json", kJobResultReportLoginAfterSilence},
-    {"DiscoverResultHome.json", kDiscoverResultHome},
-    {"ClaimedJobPathHome.json", kClaimedJobPathHome},
-    {"JobResultReportPaths.json", kJobResultReportPaths},
-    {"JobAir.json", kJobAir},
-    {"ClaimedJobFirmwareLevel.json", kClaimedJobFirmwareLevel},
-    {"JobResultReportFirmwareLevel.json", kJobResultReportFirmwareLevel},
-};
-
-TEST(WaitingFixtures, TheyAreTheirTasksLineByteForByte) {
-  ASSERT_TRUE(fs::is_directory(ahead_dir())) << ahead_dir();
-  for (const Waiting& w : kWaiting) {
-    const fs::path file = ahead_dir() / w.name;
-    ASSERT_TRUE(fs::exists(file)) << file;
-    EXPECT_EQ(read_file(file), std::string(w.line))
-        << w.name
-        << ": a waiting fixture is the line its task carries, and nothing else - it is compared "
-           "with the copied file byte for byte when the sync brings it";
-  }
-}
-
-// Every file in the directory is one of the lines above: a waiting fixture that no test holds to
-// its task's line would be a wire nobody checked.
-TEST(WaitingFixtures, NoneOfThemIsUnaccountedFor) {
-  for (const auto& item : fs::directory_iterator(ahead_dir())) {
-    if (!item.is_regular_file() || item.path().extension() != ".json") continue;
-    const std::string name = item.path().filename().string();
-    bool held = false;
-    for (const Waiting& w : kWaiting) {
-      if (name == w.name) { held = true; break; }
-    }
-    EXPECT_TRUE(held) << name << " is waiting and no test holds it to the line of the task that wrote it";
-  }
-}
-
-// The console's four that nest (task p1.31-88): the same rule the copied tree's pairs are held to,
-// over the files that wait. A member that is a file of its own appears inside the envelope that
+// The console's four that nest (task p1.31-88): the same rule over the console's files. A member that is a file of its own appears inside the envelope that
 // carries it, byte for byte - and the heartbeat is `AgentHeartbeat.json` with the member appended,
 // which is what makes the two one sample rather than two agents.
-TEST(WaitingFixtures, TheConsolesNestedOnesAreHeldVerbatimByTheirEnvelope) {
-  const std::string member = read_file(ahead_dir() / "HeartbeatConsole.json");
-  const std::string heartbeat = read_file(ahead_dir() / "AgentHeartbeatConsole.json");
-  const std::string replyMember = read_file(ahead_dir() / "ConsoleReply.json");
-  const std::string reply = read_file(ahead_dir() / "HeartbeatReplyConsole.json");
-  const std::string ask = read_file(ahead_dir() / "ConsoleAsk.json");
-  const std::string result = read_file(ahead_dir() / "ConsoleResult.json");
+TEST(ContractFixtures, TheConsolesNestedOnesAreHeldVerbatimByTheirEnvelope) {
+  const std::string member = read_file(fixtures_dir() / "HeartbeatConsole.json");
+  const std::string heartbeat = read_file(fixtures_dir() / "AgentHeartbeatConsole.json");
+  const std::string replyMember = read_file(fixtures_dir() / "ConsoleReply.json");
+  const std::string reply = read_file(fixtures_dir() / "HeartbeatReplyConsole.json");
+  const std::string ask = read_file(fixtures_dir() / "ConsoleAsk.json");
+  const std::string result = read_file(fixtures_dir() / "ConsoleResult.json");
   for (const std::string* one : {&member, &heartbeat, &replyMember, &reply, &ask, &result}) {
     ASSERT_FALSE(one->empty());
   }
@@ -706,10 +314,10 @@ TEST(WaitingFixtures, TheConsolesNestedOnesAreHeldVerbatimByTheirEnvelope) {
 // three results carry it, so the file is inside the result that reports a closed load byte for
 // byte - and the claim is `ClaimedJob.json` with the one member appended, which is what makes the
 // member an addition to the claim rather than a claim of its own.
-TEST(WaitingFixtures, TheRegionLoadsAreHeldVerbatimByTheEnvelopesThatCarryThem) {
-  const std::string member = read_file(ahead_dir() / "RegionLoadReport.json");
-  const std::string closed = read_file(ahead_dir() / "JobResultReportRegionClosed.json");
-  const std::string claim = read_file(ahead_dir() / "ClaimedJobCloseRegionLoad.json");
+TEST(ContractFixtures, TheRegionLoadsAreHeldVerbatimByTheEnvelopesThatCarryThem) {
+  const std::string member = read_file(fixtures_dir() / "RegionLoadReport.json");
+  const std::string closed = read_file(fixtures_dir() / "JobResultReportRegionClosed.json");
+  const std::string claim = read_file(fixtures_dir() / "ClaimedJobCloseRegionLoad.json");
   const std::string base = read_file(fixtures_dir() / "ClaimedJob.json");
   for (const std::string* one : {&member, &closed, &claim, &base}) {
     ASSERT_FALSE(one->empty()) << "run tools/sync-fixtures.ps1";
@@ -728,7 +336,7 @@ TEST(WaitingFixtures, TheRegionLoadsAreHeldVerbatimByTheEnvelopesThatCarryThem) 
   // The other two states carry the member too, and neither carries `regions`: a load that was
   // never open loaded nothing, and one that answered nothing said nothing of a count.
   for (const char* name : {"JobResultReportRegionNone.json", "JobResultReportRegionUnanswered.json"}) {
-    const std::string result = read_file(ahead_dir() / name);
+    const std::string result = read_file(fixtures_dir() / name);
     ASSERT_FALSE(result.empty()) << name;
     EXPECT_NE(std::string::npos, result.find("\"regionLoad\":{\"state\":\"")) << name;
     EXPECT_EQ(std::string::npos, result.find("\"regions\":")) << name;
@@ -739,11 +347,11 @@ TEST(WaitingFixtures, TheRegionLoadsAreHeldVerbatimByTheEnvelopesThatCarryThem) 
 // one member appended - which is what makes `accessList` an addition to the heartbeat and not a
 // heartbeat of its own - and each of the three members is **last** in the envelope that carries
 // it, which is the whole of the contract's placement rule.
-TEST(WaitingFixtures, TheAccessListsFourAreTheirEnvelopesWithTheMemberLast) {
-  const std::string heartbeat = read_file(ahead_dir() / "AgentHeartbeatAccessList.json");
-  const std::string claim = read_file(ahead_dir() / "ClaimedJobLoginNone.json");
-  const std::string none = read_file(ahead_dir() / "JobResultReportLoginNone.json");
-  const std::string after = read_file(ahead_dir() / "JobResultReportLoginAfterSilence.json");
+TEST(ContractFixtures, TheAccessListsFourAreTheirEnvelopesWithTheMemberLast) {
+  const std::string heartbeat = read_file(fixtures_dir() / "AgentHeartbeatAccessList.json");
+  const std::string claim = read_file(fixtures_dir() / "ClaimedJobLoginNone.json");
+  const std::string none = read_file(fixtures_dir() / "JobResultReportLoginNone.json");
+  const std::string after = read_file(fixtures_dir() / "JobResultReportLoginAfterSilence.json");
   const std::string base = read_file(fixtures_dir() / "AgentHeartbeat.json");
   for (const std::string* one : {&heartbeat, &claim, &none, &after, &base}) {
     ASSERT_FALSE(one->empty()) << "run tools/sync-fixtures.ps1";
@@ -773,10 +381,10 @@ TEST(WaitingFixtures, TheAccessListsFourAreTheirEnvelopesWithTheMemberLast) {
 // p1.34-98). `hops` is the way out and `home` the way home, and because `PathInfo.Home` is declared
 // after that record's positional parameters the member lands after `learnedAt` - the last of the
 // four and not the second. The same record carries it in a result and in a claim, which is why the
-// two waiting files are the two envelopes that hold one.
-TEST(WaitingFixtures, TheWayHomesTwoCarryTheMemberLastOfThePathRecord) {
-  const std::string result = read_file(ahead_dir() / "DiscoverResultHome.json");
-  const std::string claim = read_file(ahead_dir() / "ClaimedJobPathHome.json");
+// two files are the two envelopes that hold one.
+TEST(ContractFixtures, TheWayHomesTwoCarryTheMemberLastOfThePathRecord) {
+  const std::string result = read_file(fixtures_dir() / "DiscoverResultHome.json");
+  const std::string claim = read_file(fixtures_dir() / "ClaimedJobPathHome.json");
   const std::string baseClaim = read_file(fixtures_dir() / "ClaimedJob.json");
   for (const std::string* one : {&result, &claim, &baseClaim}) {
     ASSERT_FALSE(one->empty()) << "run tools/sync-fixtures.ps1";
@@ -811,9 +419,9 @@ TEST(WaitingFixtures, TheWayHomesTwoCarryTheMemberLastOfThePathRecord) {
 // record - which is where `JobResultReport`'s own parameter order ends. `test/support/Fixtures.h`'s
 // `withTheLastMembers` says exactly that of a run's result, and this is what makes that claim the
 // contract's rather than the helper's.
-TEST(WaitingFixtures, ThePathsOfAJobAreTheResultsOwnMembersAfterEverythingElse) {
-  const std::string paths = read_file(ahead_dir() / "JobResultReportPaths.json");
-  const std::string air = read_file(ahead_dir() / "JobAir.json");
+TEST(ContractFixtures, ThePathsOfAJobAreTheResultsOwnMembersAfterEverythingElse) {
+  const std::string paths = read_file(fixtures_dir() / "JobResultReportPaths.json");
+  const std::string air = read_file(fixtures_dir() / "JobAir.json");
   const std::string base = read_file(fixtures_dir() / "JobResultReport.json");
   for (const std::string* one : {&paths, &air, &base}) {
     ASSERT_FALSE(one->empty()) << "run tools/sync-fixtures.ps1";
@@ -843,6 +451,114 @@ TEST(WaitingFixtures, ThePathsOfAJobAreTheResultsOwnMembersAfterEverythingElse) 
   EXPECT_NE(bare.find("{\"sent\":"), std::string::npos) << bare;
   for (const char* member : {"sent", "relayHeard", "asked", "answered"}) {
     EXPECT_NE(bare.find(std::string("\"") + member + "\":"), std::string::npos) << member << " is not in " << bare;
+  }
+}
+
+// **The claim's firmware level is the `none` claim with the member last** (task p1.36-103). The
+// contract's line says the bytes outright: `ClaimedJobLoginNone.json` with `,"firmwareLevel":2`
+// before the closing brace. So the two files are held to each other here, which is what
+// makes this file the `none` claim plus one member rather than a claim of its own - and the member
+// is **after** `login`, last of the envelope, as every member a task adds to a claim has been.
+TEST(ContractFixtures, TheFirmwareLevelIsTheNoneClaimWithTheMemberLast) {
+  const std::string level = read_file(fixtures_dir() / "ClaimedJobFirmwareLevel.json");
+  const std::string none = read_file(fixtures_dir() / "ClaimedJobLoginNone.json");
+  ASSERT_FALSE(level.empty());
+  ASSERT_FALSE(none.empty());
+
+  std::string head = none;
+  while (!head.empty() && (head.back() == '\n' || head.back() == '\r')) head.pop_back();
+  ASSERT_EQ('}', head.back());
+  head.pop_back();
+  EXPECT_EQ(head + ",\"firmwareLevel\":2}\n", level)
+      << "ClaimedJobFirmwareLevel.json is no longer ClaimedJobLoginNone.json plus the one member";
+
+  // Last of the envelope, after the word that earns it: a job that logs in takes its own login's
+  // answer, so the level only ever travels beside `login: none`.
+  EXPECT_NE(std::string::npos, level.find(",\"login\":\"none\",\"firmwareLevel\":2}"));
+  // And a number, not a word: `FIRMWARE_VER_LEVEL` is a byte of the login reply.
+  EXPECT_EQ(std::string::npos, level.find("\"firmwareLevel\":\""));
+}
+
+// **The result's firmware level is the ok result with the member last** (task p1.37-104). The
+// contract's line says the bytes outright: `JobResultReport.json` with `,"firmwareLevel":2` before
+// the closing brace. The member goes **after** `air`, which is where `JobResultReport`'s
+// own parameter order ends, and `JobResultReport.json` carries neither `air` nor this: both are
+// absent by contract and live on named second samples.
+TEST(ContractFixtures, TheResultsFirmwareLevelIsTheResultWithTheMemberLast) {
+  const std::string level = read_file(fixtures_dir() / "JobResultReportFirmwareLevel.json");
+  const std::string base = read_file(fixtures_dir() / "JobResultReport.json");
+  ASSERT_FALSE(level.empty());
+  ASSERT_FALSE(base.empty()) << "run tools/sync-fixtures.ps1";
+
+  std::string head = base;
+  while (!head.empty() && (head.back() == '\n' || head.back() == '\r')) head.pop_back();
+  ASSERT_EQ('}', head.back());
+  head.pop_back();
+  EXPECT_EQ(head + ",\"firmwareLevel\":2}\n", level)
+      << "JobResultReportFirmwareLevel.json is no longer JobResultReport.json plus the one member";
+
+  // The base is byte for byte what it was: the member is absent by contract, so the copied tree
+  // puts it on a sample of its own and leaves the ok result alone.
+  EXPECT_EQ(base.find("\"firmwareLevel\""), std::string::npos)
+      << "JobResultReport.json carries the member, and it is absent by contract";
+
+  // Its own keys are the base's keys and then this one, last.
+  const std::vector<std::string> want = keys_of(base);
+  const std::vector<std::string> got = keys_of(level);
+  ASSERT_EQ(got.size(), want.size() + 1) << level;
+  for (std::size_t i = 0; i < want.size(); i++) EXPECT_EQ(got[i], want[i]) << "member " << i;
+  EXPECT_EQ(got.back(), "firmwareLevel");
+
+  // And a number, not a word: `FIRMWARE_VER_LEVEL` is one byte of a login reply.
+  EXPECT_EQ(std::string::npos, level.find("\"firmwareLevel\":\""));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The fixtures that wait (task p1.15-56)
+//
+// `tests/fixtures/contracts-ahead/` is **not** a copy: each file there is an envelope written
+// here from the line of the task that needs it, because the two repositories' piles run at the
+// same time and meshmaster.dk has not put it on its master. `tools/sync-fixtures.ps1` does not
+// touch the directory and MANIFEST.txt does not list it. What this suite can hold such a file to
+// is the bytes: they are the task's line exactly, so that when the sync brings the real file the
+// two can be compared byte for byte and a wire the two ends do not agree on is found before any
+// release.
+//
+// **None waits today.** Thirty-five have, and all of them came across as the bytes that had waited:
+// ten in the syncs of 19 November and of task p1.25-77, and twenty-five in task p1.39-106's. A task
+// that writes a waiting fixture adds `{"Name.json", kName}` to `kWaiting`, with the line it carries
+// above it, and `NoneOfThemIsUnaccountedFor` fails until it does.
+
+struct Waiting {
+  const char* name;
+  const char* line;
+};
+
+const std::vector<Waiting> kWaiting = {};
+
+TEST(WaitingFixtures, TheyAreTheirTasksLineByteForByte) {
+  ASSERT_TRUE(fs::is_directory(ahead_dir())) << ahead_dir();
+  for (const Waiting& w : kWaiting) {
+    const fs::path file = ahead_dir() / w.name;
+    ASSERT_TRUE(fs::exists(file)) << file;
+    EXPECT_EQ(read_file(file), std::string(w.line))
+        << w.name
+        << ": a waiting fixture is the line its task carries, and nothing else - it is compared "
+           "with the copied file byte for byte when the sync brings it";
+  }
+}
+
+// Every file in the directory is one of the lines above: a waiting fixture that no test holds to
+// its task's line would be a wire nobody checked.
+TEST(WaitingFixtures, NoneOfThemIsUnaccountedFor) {
+  for (const auto& item : fs::directory_iterator(ahead_dir())) {
+    if (!item.is_regular_file() || item.path().extension() != ".json") continue;
+    const std::string name = item.path().filename().string();
+    bool held = false;
+    for (const Waiting& w : kWaiting) {
+      if (name == w.name) { held = true; break; }
+    }
+    EXPECT_TRUE(held) << name << " is waiting and no test holds it to the line of the task that wrote it";
   }
 }
 

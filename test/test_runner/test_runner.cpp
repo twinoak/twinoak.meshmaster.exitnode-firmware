@@ -5363,7 +5363,7 @@ TEST_F(RunnerTest, AJobThatLoggedInWithThePasswordReportsTheLevelItsAnswerCarrie
   EXPECT_EQ(outcomeOf(body), "ok") << body;
   EXPECT_EQ(mesh.logins(), 1) << "its own login, and its own answer";
   EXPECT_EQ(firmwareLevelOf(body), "2") << body;
-  // The member's place: last of the envelope, after `air` - which is where the waiting fixture has
+  // The member's place: last of the envelope, after `air` - which is where the fixture has
   // it and where `JobResultReport`'s own parameter order ends.
   EXPECT_NE(body.rfind(",\"firmwareLevel\":2}"), std::string::npos) << body;
   EXPECT_EQ(body.rfind(",\"firmwareLevel\":2}") + 19, body.size()) << "last of all: " << body;
