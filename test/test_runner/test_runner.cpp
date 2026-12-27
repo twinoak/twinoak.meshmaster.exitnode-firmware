@@ -342,6 +342,14 @@ class RunnerTest : public ::testing::Test {
     return fake::followsShapeOf(withoutTheTier, fake::withTheLastMembers(fake::contract("JobResultReportWithClock")));
   }
   std::string dataOf(const std::string& body) const { return memberOf(body, "data"); }
+  // How many `time <unix>` lines went on the air: the one line that sets a repeater's clock.
+  int timeLinesSent() const {
+    int n = 0;
+    for (const fake::Send& s : mesh.sends()) {
+      if (s.kind == fake::Send::Kind::Cli && s.text.rfind("time ", 0) == 0) n++;
+    }
+    return n;
+  }
   std::string logOf(const std::string& body) const { return memberOf(body, "log"); }
   int transactionsOf(const std::string& body) const { return std::atoi(memberOf(body, "transactions").c_str()); }
   // Every `prefix` of a result's hops, in order: a trace's round trip, or a neighbours page.
@@ -2156,6 +2164,96 @@ TEST_F(RunnerTest, AClockSyncSetsTheRepeatersClockFromThisBoards) {
   EXPECT_NE(data.find("\"confirmed\":true"), std::string::npos) << data;
 }
 
+// **`clock.sync` sets from the network's time and from no other** (task p1.39-108). MeshCore's
+// `time` refuses to go backwards (CommonCLI.cpp:229-241 at the pin), so a repeater set ahead from
+// a clock nothing had checked cannot be set back by the same line. The four sources, one test
+// each: the two that are the network's set as before and say which in the job's log; the two
+// that are not send nothing at all, and end alike.
+TEST_F(RunnerTest, ABoardOnSntpsTimeSetsTheRepeatersClock) {
+  platform.fakeClock().setFromNetwork(kNow);
+  const std::string body = run(fake::Job(12480, "clock.sync")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass"));
+
+  EXPECT_EQ(outcomeOf(body), "ok");
+  EXPECT_EQ(timeLinesSent(), 1);
+  EXPECT_GE(mesh.repeaterClock(), kNow) << "the repeater's clock moved to this board's";
+  EXPECT_NE(dataOf(body).find("\"confirmed\":true"), std::string::npos) << body;
+  EXPECT_NE(body.find("' (sntp): OK - clock set"), std::string::npos) << "the source, beside the value: " << body;
+}
+
+TEST_F(RunnerTest, ABoardOnTheServersTimeSetsTheRepeatersClock) {
+  // No SNTP: the clock is unset until the server's own time is offered and taken, which is what
+  // every config reply, heartbeat reply and claim does on a board.
+  platform.fakeClock().unset();
+  int32_t difference = 0;
+  ASSERT_TRUE(platform.fakeClock().takeServerTime(kNow, difference));
+  ASSERT_STREQ(platform.clock().sourceName(), "server");
+  const std::string body = run(fake::Job(12481, "clock.sync")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass"));
+
+  EXPECT_EQ(outcomeOf(body), "ok");
+  EXPECT_EQ(timeLinesSent(), 1);
+  EXPECT_GE(mesh.repeaterClock(), kNow) << "the repeater's clock moved to this board's";
+  EXPECT_NE(dataOf(body).find("\"confirmed\":true"), std::string::npos) << body;
+  EXPECT_NE(body.find("' (server): OK - clock set"), std::string::npos) << "the source, beside the value: " << body;
+}
+
+TEST_F(RunnerTest, ABoardWithNoTimeSendsNoTimeLineAndFailsTheClockSync) {
+  platform.fakeClock().unset();
+  const std::string body = run(fake::Job(12482, "clock.sync")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass"));
+
+  EXPECT_EQ(outcomeOf(body), "failed");
+  EXPECT_EQ(transactionsOf(body), 0);
+  EXPECT_EQ(mesh.logins(), 0);
+  EXPECT_EQ(timeLinesSent(), 0);
+  EXPECT_EQ(mesh.repeaterClock(), kNow - 600) << "the repeater's clock is where it was";
+  EXPECT_NE(body.find("this board's time is not the network's yet (none)"), std::string::npos) << body;
+}
+
+TEST_F(RunnerTest, ABoardWhoseTimeIsKeptAcrossAResetAndNotYetFromTheNetworkSendsNoTimeLineAndEndsAsABoardWithNoTimeDoes) {
+  // An hour ahead, which is the harm: a repeater set to this could not be set back.
+  platform.fakeClock().setFromRtc(kNow + 3600);
+  const std::string kept = run(fake::Job(12483, "clock.sync")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease + 7200)
+                                   .withAdminPassword("adm1n-pass"));
+
+  EXPECT_EQ(outcomeOf(kept), "failed");
+  EXPECT_EQ(transactionsOf(kept), 0) << "nothing went on the air, the login included";
+  EXPECT_EQ(mesh.logins(), 0);
+  EXPECT_EQ(timeLinesSent(), 0);
+  EXPECT_EQ(mesh.repeaterClock(), kNow - 600) << "the repeater's clock is where it was";
+  EXPECT_NE(kept.find("this board's time is not the network's yet (rtc)"), std::string::npos)
+      << "the log says where the board's time came from: " << kept;
+
+  // As a board with no time ends it: the same outcome, the same nothing sent, the same data.
+  platform.fakeClock().unset();
+  const std::string none = run(fake::Job(12484, "clock.sync")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease + 7200)
+                                   .withAdminPassword("adm1n-pass"));
+  EXPECT_EQ(outcomeOf(none), outcomeOf(kept));
+  EXPECT_EQ(transactionsOf(none), transactionsOf(kept));
+  EXPECT_EQ(dataOf(none), dataOf(kept));
+  EXPECT_EQ(timeLinesSent(), 0);
+
+  // And once the time is the network's, the same board sets it.
+  platform.fakeClock().setFromNetwork(kNow);
+  const std::string after = run(fake::Job(12485, "clock.sync")
+                                    .atClass("admin")
+                                    .leasedUntil(kLease)
+                                    .withAdminPassword("adm1n-pass"));
+  EXPECT_EQ(outcomeOf(after), "ok");
+  EXPECT_EQ(timeLinesSent(), 1);
+}
+
 TEST_F(RunnerTest, AClockSyncTheRepeaterRefusesIsRecordedAsTheRefusalItIs) {
   mesh.setRepeaterClock(kNow + 3600);  // the repeater's clock is an hour ahead
   const std::string body = run(fake::Job(12377, "clock.sync")
@@ -2976,6 +3074,25 @@ TEST_F(RunnerTest, ABoardWithNoClockOfItsOwnReportsNeitherNumber) {
   EXPECT_EQ(repeaterClockOf(body), "") << body;
   EXPECT_EQ(agentClockOf(body), "") << body;
   EXPECT_TRUE(fake::LogCapture::the().holds("this board's own clock is not set"));
+}
+
+// **Nor does a board whose time is kept across a reset and not yet the network's** (task
+// p1.39-108). The server shows the difference of the pair as the repeater's, so an unchecked
+// clock on this side would be read as a repeater that is out - the one job still runs.
+TEST_F(RunnerTest, ABoardWhoseTimeIsNotYetTheNetworksReportsNeitherNumber) {
+  platform.fakeClock().setFromRtc(kNow + 3600);
+  mesh.grant(self(), mm::kPermReadOnly);
+  const std::string body = run(fake::Job(25197, "status")
+                                   .atClass("acl")
+                                   .leasedUntil(kLease + 7200)
+                                   .withAclLevel(mm::kPermReadOnly)
+                                   .withPayload("{\"version\":false}"));
+
+  EXPECT_EQ(outcomeOf(body), "ok");
+  EXPECT_EQ(mesh.logins(), 1) << "the login went out and was answered";
+  EXPECT_EQ(repeaterClockOf(body), "") << body;
+  EXPECT_EQ(agentClockOf(body), "") << body;
+  EXPECT_TRUE(fake::LogCapture::the().holds("this board's own clock is not set from the network (rtc)"));
 }
 
 // **The late reply task p1.10-47 drops is never taken for the clock.** The field's job 24142:

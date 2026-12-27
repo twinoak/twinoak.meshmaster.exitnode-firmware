@@ -30,7 +30,8 @@ class AgentClock : public IClock {
     Rtc,     // the RTC held a plausible time at boot (kept across a software reset, or restored
              // from MeshCore's RTC backup after a crash - kEarliestPlausibleTime below)
     Sntp,    // the pool answered
-    Server,  // taken from a config reply's serverTime
+    Server,  // taken from a config reply's serverTime, or kept across a reset and found within
+             // kToleranceS of one (task p1.39-108)
   };
 
   static constexpr int32_t kToleranceS = 5;
