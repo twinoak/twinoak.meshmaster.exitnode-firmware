@@ -55,6 +55,14 @@ inline std::string contract(const std::string& name) {
   return text;
 }
 
+// A fixture that waits in tests/fixtures/contracts-ahead/ for meshmaster.dk's side, read the
+// same way (its README; `test_contract_fixtures` holds each to its task's line).
+inline std::string waitingContract(const std::string& name) {
+  std::string text = readWholeFile(fs::path(AHEAD_FIXTURES_DIR) / (name + ".json"));
+  while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+  return text;
+}
+
 // A companion fixture's frame: the comment lines are the citation and are not bytes.
 inline std::vector<uint8_t> frame(const std::string& name) {
   std::ifstream in(fs::path(COMPANION_DIR) / (name + ".hex"));

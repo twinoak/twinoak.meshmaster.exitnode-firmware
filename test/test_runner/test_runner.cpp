@@ -5679,6 +5679,135 @@ TEST_F(RunnerTest, AJobOnASessionToldLevelZeroSendsItsLinesBareAndSaysSo) {
   EXPECT_NE(sessionsReport().find("firmware level 0"), std::string::npos) << sessionsReport();
 }
 
+// ---------------------------------------------------------------------------------------------
+// A read of one key is one packet (task p1.39-107; meshmaster.dk's task p4.74-337)
+//
+// Counted, not argued: `mesh.lines()` is every console line the job put on the air, in order.
+// A line that is not answered ends a read with what it has, so each line after the key is one
+// more answer that has to come home before the key's value counts.
+
+TEST_F(RunnerTest, AReadOfOneKeyClaimedWithNoFactsPutsOneLineOnTheAir) {
+  const std::string body = run(fake::Job(13701, "config.read")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass")
+                                   .withPayload("{\"keys\":[\"name\"],\"facts\":false}"));
+
+  EXPECT_EQ(outcomeOf(body), "ok") << body;
+  EXPECT_EQ(mesh.lines(), (std::vector<std::string>{"get name"})) << "the key, and nothing after it";
+  EXPECT_EQ(mesh.cliLines(), 1);
+  EXPECT_EQ(transactionsOf(body), 2) << "the login and the one line";
+  EXPECT_NE(logOf(body).find("no ver and no board: the claim says facts false"), std::string::npos) << logOf(body);
+}
+
+TEST_F(RunnerTest, TheResultOfAReadWithNoFactsHasNoFirmwareAndNoBoardMember) {
+  const std::string body = run(fake::Job(13702, "config.read")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass")
+                                   .withPayload("{\"keys\":[\"name\"],\"facts\":false}"));
+
+  ASSERT_EQ(outcomeOf(body), "ok") << body;
+  const std::string data = dataOf(body);
+  EXPECT_EQ(data.find("\"firmware\""), std::string::npos) << data;
+  EXPECT_EQ(data.find("\"board\""), std::string::npos) << data;
+  EXPECT_TRUE(fake::followsShapeOf(data, fake::contract("ConfigReadResult")));
+  // And it is the `data` of the fixture that waits, to the byte: the one value and nothing else.
+  EXPECT_EQ(data, memberOf(fake::waitingContract("JobResultReportConfigReadNoFacts"), "data"));
+  EXPECT_EQ(data, "{\"values\":{\"name\":\"Grenaa Chimney #1\"},\"raw\":[]}");
+}
+
+TEST_F(RunnerTest, TheSameReadWithoutTheMemberAndWithTruePutsThreeLinesOnTheAir) {
+  int id = 13703;
+  for (const char* payload : {"{\"keys\":[\"name\"]}", "{\"keys\":[\"name\"],\"facts\":true}"}) {
+    const std::size_t before = mesh.lines().size();
+    const std::string body = run(fake::Job(id++, "config.read")
+                                     .atClass("admin")
+                                     .leasedUntil(kLease)
+                                     .withAdminPassword("adm1n-pass")
+                                     .withPayload(payload));
+
+    EXPECT_EQ(outcomeOf(body), "ok") << payload << ": " << body;
+    std::vector<std::string> lines = mesh.lines();
+    lines.erase(lines.begin(), lines.begin() + static_cast<std::ptrdiff_t>(before));
+    EXPECT_EQ(lines, (std::vector<std::string>{"get name", "ver", "board"})) << payload;
+    const std::string data = dataOf(body);
+    EXPECT_NE(data.find("\"firmware\":\"v1.17.1 (Build: 27 Sep 2025)\""), std::string::npos) << payload << ": " << data;
+    EXPECT_NE(data.find("\"board\":"), std::string::npos) << payload << ": " << data;
+    EXPECT_EQ(logOf(body).find("facts"), std::string::npos) << "and its log is the log it was: " << logOf(body);
+  }
+}
+
+TEST_F(RunnerTest, AReadOfTheRegionsWithNoFactsPutsTwoLinesOnTheAir) {
+  const std::string body = run(fake::Job(13705, "config.read")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass")
+                                   .withPayload("{\"keys\":[\"regions\"],\"facts\":false}"));
+
+  EXPECT_EQ(outcomeOf(body), "ok") << body;
+  EXPECT_EQ(mesh.lines(), (std::vector<std::string>{"region", "region default"}))
+      << "the regions keep their own two lines, and nothing follows them";
+  const std::string data = dataOf(body);
+  EXPECT_NE(data.find("\"regions\":\"* F\\n dk F\\ndefault dk\""), std::string::npos) << data;
+  EXPECT_EQ(data.find("\"firmware\""), std::string::npos) << data;
+  EXPECT_EQ(data.find("\"board\""), std::string::npos) << data;
+}
+
+TEST_F(RunnerTest, AWholeReadIsUnchangedLineForLine) {
+  // The default list, as a claim with no payload to speak of asks it: the regions' two lines
+  // first, the fourteen `get`s in the list's order, then `ver` and `board`, and the access list
+  // (a request, not a line) after them. Eighteen lines, written out.
+  const std::vector<std::string> whole = {
+      "region",        "region default",   "get name",          "get lat",
+      "get lon",       "get advert.interval", "get flood.advert.interval", "get repeat",
+      "get dutycycle", "get flood.max",    "get flood.max.unscoped", "get tx",
+      "get path.hash.mode", "get multi.acks", "get allow.read.only", "get agc.reset.interval",
+      "ver",           "board"};
+  const std::string body = run(fake::Job(13706, "config.read")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass"));
+
+  EXPECT_EQ(outcomeOf(body), "ok") << body;
+  EXPECT_EQ(mesh.lines(), whole);
+  EXPECT_EQ(mesh.requestsOf(mm::kReqTypeGetAccessList), 1);
+  EXPECT_EQ(transactionsOf(body), 20) << "the login, the eighteen lines and the access list";
+  const std::string data = dataOf(body);
+  EXPECT_NE(data.find("\"firmware\":\"v1.17.1 (Build: 27 Sep 2025)\""), std::string::npos) << data;
+  EXPECT_NE(data.find("\"board\":"), std::string::npos) << data;
+
+  // And a whole read's own list in the claim, which is how the server asks one today, ends the
+  // same way: nothing about a list in the claim takes the two lines off.
+  const std::size_t before = mesh.lines().size();
+  const std::string listed = run(fake::Job(13707, "config.read")
+                                     .atClass("admin")
+                                     .leasedUntil(kLease)
+                                     .withAdminPassword("adm1n-pass")
+                                     .withPayload("{\"keys\":[\"name\",\"tx\",\"regions\",\"repeat\"]}"));
+  EXPECT_EQ(outcomeOf(listed), "ok") << listed;
+  std::vector<std::string> lines = mesh.lines();
+  lines.erase(lines.begin(), lines.begin() + static_cast<std::ptrdiff_t>(before));
+  EXPECT_EQ(lines, (std::vector<std::string>{"region", "region default", "get name", "get tx", "get repeat", "ver",
+                                              "board"}));
+}
+
+TEST_F(RunnerTest, AReadWithNoFactsThatIsNotAnsweredEndsAtItsOneLine) {
+  // What the member is for: on a path where a line goes unanswered, the read of one key has one
+  // line to lose and not three. Here it is lost, and nothing was asked after it either.
+  mesh.loseTheNextLineReplies("get name", 99);
+  const std::string body = run(fake::Job(13708, "config.read")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass")
+                                   .withPayload("{\"keys\":[\"name\"],\"facts\":false}"));
+
+  EXPECT_NE(outcomeOf(body), "ok") << body;
+  EXPECT_EQ(mesh.timesSent("ver"), 0);
+  EXPECT_EQ(mesh.timesSent("board"), 0);
+  EXPECT_EQ(mesh.timesSent("get name"), mm::kMaxTries) << "a line that only asks keeps its three tries";
+}
+
 }  // namespace
 
 // PlatformIO's googletest integration links no gtest_main, so every test file brings its own.

@@ -1042,6 +1042,57 @@ reply carries no clock at all.
 **For your `IMesh`: nothing new.** `tellTheWayBack` is the call §3.9 already
 asked for; a `none` job uses that, `sendRequest` and `sendCli`, and nothing else.
 
+### 3.12 A read that asks no `ver` and no `board`
+
+A `config.read` asks the claim's keys and, after them, two lines no `get`
+carries: `ver` and `board`, which fill the result's `firmware` and `board`. A
+line that is not answered **ends the read** with what it has, so a read of one
+key was three exchanges that all had to come home for one value, and a read of
+the regions alone was four. On a weak path three answers in a row are far rarer
+than one, and the server knew the firmware and the board before it asked.
+
+So the payload of a `config.read` may hold **`"facts": false`** (unreleased, task
+p1.39-107; meshmaster.dk's task p4.74-337), and `ClaimedJob::configFacts` is
+what the library read of it:
+
+| the payload says | the read | its result |
+|---|---|---|
+| nothing, or `"facts": true` | the keys, then `ver`, then `board` — what it always was, to the line | `firmware` and `board` when each was answered |
+| `"facts": false` | **the keys and nothing after them**. `regions` keeps its own two lines (`region`, `region default`), and `acl` its one request | **no `firmware` member and no `board` member** |
+
+**Only a `false` is read.** A word, a number, a `null` and a server that has
+never heard of the member are all the read with both lines, because a member a
+consumer does not understand must never take something *off* a read. The same
+holds the other way round: an agent built before this ignores the member and
+asks both lines, which costs two exchanges and breaks nothing — so **no
+heartbeat says whether an agent knows it**, and the server need not ask.
+
+**The server reads an absent or empty `firmware` or `board` as *not asked*** and
+keeps what it knew. That was already how a read that ended early was written —
+`writeConfigReadResult` leaves out a member nothing filled — so the result's
+writer did not change, and a result of yours that goes through it is right
+without any work.
+
+**When meshmaster.dk says it:** only for a read a person asked of one row of the
+Configuration tab, and only of a repeater whose firmware and board it holds from
+an earlier read. The nightly read, *Read the configuration* and a repeater's
+first read never say it. The library does not check that: it obeys `false` on
+any list, the default one included.
+
+**What does not move: the price.** `configReadTransactions` and
+`jobTransactions` (`agent/Airtime.h`) still count the two lines for every read,
+and the server's lease is still for all of them, whatever `facts` says — the
+contract's own word, so that the two ends price a read the same whether or not
+the agent knows the member. A read with `facts: false` is therefore priced two
+exchanges above what it spends, and its result reports the `transactions` it
+really made. A wake `Budget` that fits a read of one key at three lines fits it
+at one.
+
+**For your `IMesh`: nothing.** Fewer calls of `sendCli`, and no new one.
+
+The two fixtures are `ClaimedJobConfigReadNoFacts.json` and
+`JobResultReportConfigReadNoFacts.json`, and both **wait** (§9.1).
+
 ## 4. `IUplink` — meshmaster.dk
 
 `agent/IUplink.h`. Seven calls of [API §3](https://github.com/twinoak/meshmaster.dk/blob/master/spec/API.md#3-agent-api-agentv1),
@@ -2378,7 +2429,16 @@ goes. The copied tree is the contract; this one is a promissory note, and a
 difference between them is a wire the two ends do not agree on, found before a
 release rather than after.
 
-**None waits there today.** Thirty-five have, and all thirty-five came across as
+**Two wait there today**, task p1.39-107's (§3.12):
+`ClaimedJobConfigReadNoFacts.json`, a claim of a `config.read` whose payload is
+`{"keys":["name"],"facts":false}`, and `JobResultReportConfigReadNoFacts.json`,
+the report of its result, which says no `firmware` and no `board`. The contract
+names the two files and what each holds and **not their bytes**, so each side
+wrote them in its own fixtures' form and the sync that follows meshmaster.dk's
+task p4.74-337 is the first comparison; the README there says which bytes were
+this side's own choice.
+
+**Thirty-five have waited before them**, and all thirty-five came across as
 the bytes that had waited: the neighbours result and the update's five in the
 sync of 19 November (below); `0.7.6`'s four — `ClaimRequestLeft.json`,
 `JobResultReplyWaiting.json`, `ClaimRequestHolding.json` and

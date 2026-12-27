@@ -32,6 +32,9 @@
 #ifndef COMPANION_DIR
 #error "COMPANION_DIR must be defined; platformio.ini's [env:native] does it"
 #endif
+#ifndef AHEAD_FIXTURES_DIR
+#error "AHEAD_FIXTURES_DIR must be defined; platformio.ini's [env:native] does it"
+#endif
 
 namespace {
 
@@ -48,6 +51,8 @@ std::string readFixture(const fs::path& dir, const std::string& name) {
 }
 
 std::string fixture(const std::string& name) { return readFixture(fs::path(FIXTURES_DIR), name); }
+// A fixture that waits for meshmaster.dk's side (tests/fixtures/contracts-ahead/README.md).
+std::string waiting(const std::string& name) { return readFixture(fs::path(AHEAD_FIXTURES_DIR), name); }
 
 int hexDigit(char c) {
   if (c >= '0' && c <= '9') return c - '0';
@@ -1214,6 +1219,45 @@ TEST(JobResultReply, ItIsReadWhereverTheMemberSitsAndWhateverElseIsThere) {
   for (const char* body : yes) {
     EXPECT_TRUE(mm::resultReplySaysJobsWaiting(body, std::strlen(body))) << body;
   }
+}
+
+// **The result of a read that asked no `ver` and no `board`**, byte for byte (task p1.39-107;
+// meshmaster.dk's task p4.74-337): the snapshot of one value, whose `firmware` and `board` nothing
+// filled, written by the writer every read's result goes through, inside the report every job's
+// result goes through. The fixture waits in `contracts-ahead/`, and it says neither member.
+TEST(JobResultReport, AReadThatAskedNoFactsMakesTheWaitingFixtureByteForByte) {
+  static mm::ConfigSnapshot snapshot;
+  snapshot.clear();
+  ASSERT_TRUE(snapshot.put("name", "Grenaa Chimney #1"));
+  char data[mm::kMinConfigReadResultCap];
+  const std::size_t dataLen = mm::writeConfigReadResult(snapshot, data, sizeof data);
+  ASSERT_GT(dataLen, 0u);
+  EXPECT_EQ(std::string(data, dataLen), "{\"values\":{\"name\":\"Grenaa Chimney #1\"},\"raw\":[]}");
+
+  const char* path[] = {"a1", "7f"};
+  mm::JobReport r;
+  r.clientId = "e7cb";
+  r.outcome = mm::Outcome::Ok;
+  r.startedAt = at("2026-09-18T10:00:05Z");
+  r.finishedAt = at("2026-09-18T10:00:09Z");
+  r.hasPathUsed = true;
+  r.pathUsed = path;
+  r.pathCount = 2;
+  r.hasHops = true;
+  r.hops = 2;
+  r.hasRttMs = true;
+  r.rttMs = 4210;
+  r.transactions = 2;
+  r.data = data;
+  r.log = "login (admin) try 1: ok; 1 key(s), the claim's list, and no ver and no board; cli 'get name' try 1: ok";
+
+  char out[1024];
+  const std::size_t len = mm::writeJobResult(r, out, sizeof out);
+  ASSERT_GT(len, 0u);
+  const std::string written(out, len);
+  EXPECT_EQ(written, waiting("JobResultReportConfigReadNoFacts"));
+  EXPECT_EQ(written.find("\"firmware\""), std::string::npos) << written;
+  EXPECT_EQ(written.find("\"board\""), std::string::npos) << written;
 }
 
 }  // namespace

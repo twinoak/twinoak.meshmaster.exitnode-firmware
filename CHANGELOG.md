@@ -46,6 +46,27 @@ compiling, and nothing the library sends or accepts moved.
   The other seven ask nothing of the library, and five of those are the Walter's
   own job types ([`docs/library.md`](docs/library.md) §9.1).
 
+**A `config.read` may be claimed with `"facts": false`, and then it asks its keys
+and neither `ver` nor `board`** (task p1.39-107; meshmaster.dk's task p4.74-337,
+[`docs/library.md`](docs/library.md) §3.12). This is the one thing of this
+version the library **accepts** that it did not, and it changes what it sends only
+for a claim that says so:
+
+- **`ClaimedJob::configFacts`** is new, `true` unless the payload's `facts` is the
+  boolean `false`. Nothing of yours stops compiling; `sizeof(mm::ClaimedJob)` is
+  what it was.
+- **`sendCli` is called for the keys alone** in such a read: one line for a read
+  of one key, where it was three. A claim without the member, or with `true`, is
+  the read it was, line for line.
+- **The result then has no `firmware` and no `board` member.**
+  `writeConfigReadResult` is unchanged — it always left out a member nothing
+  filled.
+- **The price does not know the member.** `configReadTransactions` and
+  `jobTransactions` count both lines for every read, as the server's lease does.
+- **Two fixtures wait** in `tests/fixtures/contracts-ahead/`:
+  `ClaimedJobConfigReadNoFacts.json` and `JobResultReportConfigReadNoFacts.json`.
+  The manifest commit did not move for them.
+
 ## v0.7.20
 
 **No method of any interface moved**, `kMeshReplyDataCap` and `kMeshPathCap` are

@@ -524,17 +524,56 @@ TEST(ContractFixtures, TheResultsFirmwareLevelIsTheResultWithTheMemberLast) {
 // two can be compared byte for byte and a wire the two ends do not agree on is found before any
 // release.
 //
-// **None waits today.** Thirty-five have, and all of them came across as the bytes that had waited:
-// ten in the syncs of 19 November and of task p1.25-77, and twenty-five in task p1.39-106's. A task
-// that writes a waiting fixture adds `{"Name.json", kName}` to `kWaiting`, with the line it carries
-// above it, and `NoneOfThemIsUnaccountedFor` fails until it does.
+// **Two wait today**, task p1.39-107's. Thirty-five have before them, and all of those came across
+// as the bytes that had waited: ten in the syncs of 19 November and of task p1.25-77, and
+// twenty-five in task p1.39-106's. A task that writes a waiting fixture adds `{"Name.json", kName}`
+// to `kWaiting`, with the line it carries above it, and `NoneOfThemIsUnaccountedFor` fails until it
+// does.
 
 struct Waiting {
   const char* name;
   const char* line;
 };
 
-const std::vector<Waiting> kWaiting = {};
+// **A read of one key that asks no `ver` and no `board`** (task p1.39-107; meshmaster.dk's task
+// p4.74-337, which had not landed when this was written). The contract's words name the two files
+// and say what each holds, and not their bytes: "a claim of a `config.read` whose payload is
+// `{"keys":["name"],"facts":false}`" and "the report of its result: `values` with that one key,
+// and no `firmware` and no `board`". So the claim is `ClaimedJob.json` with its type and its
+// payload changed and nothing else moved, and the report is `JobResultReport.json`'s envelope
+// around a `ConfigReadResult` of the one value. What the sync has to compare is in the README.
+const char kClaimedJobConfigReadNoFacts[] =
+    "{\"id\":12345,\"type\":\"config.read\",\"repeater\":{\"id\":17,\"label\":\"Grenaa Chimney #1\",\"publicKey\":\"a1b2\"},\"credentialClass\":\"guest\",\"leaseUntil\":\"2026-09-18T10:02:03Z\",\"timeouts\":{\"perHopMs\":8000,\"loginMs\":16000},\"payload\":{\"keys\":[\"name\"],\"facts\":false},\"credential\":{\"guestPassword\":\"guest-pw-sample\"},\"path\":{\"hops\":[\"a1\",\"7f\"],\"source\":\"advert\",\"learnedAt\":\"2026-09-18T10:00:00Z\"},\"idempotencyKey\":\"schedule:17:status:2026-09-18T10:00Z\",\"groupWith\":[12346]}\n";
+const char kJobResultReportConfigReadNoFacts[] =
+    "{\"clientId\":\"e7cb\",\"outcome\":\"ok\",\"startedAt\":\"2026-09-18T10:00:05Z\",\"finishedAt\":\"2026-09-18T10:00:09Z\",\"pathUsed\":[\"a1\",\"7f\"],\"hops\":2,\"rttMs\":4210,\"transactions\":2,\"data\":{\"values\":{\"name\":\"Grenaa Chimney #1\"},\"raw\":[]},\"log\":\"login (admin) try 1: ok; 1 key(s), the claim's list, and no ver and no board; cli 'get name' try 1: ok\"}\n";
+
+const std::vector<Waiting> kWaiting = {
+    {"ClaimedJobConfigReadNoFacts.json", kClaimedJobConfigReadNoFacts},
+    {"JobResultReportConfigReadNoFacts.json", kJobResultReportConfigReadNoFacts},
+};
+
+// The claim that waits is the copied `ClaimedJob.json` with the two things the contract's words
+// name changed - the type, and the payload - so a member the copied claim gains or moves is found
+// here and not at the sync.
+TEST(WaitingFixtures, TheNoFactsClaimIsTheCopiedClaimWithItsTypeAndItsPayload) {
+  std::string claim = read_file(fixtures_dir() / "ClaimedJob.json");
+  const std::string type = "\"type\":\"status\"";
+  const std::string payload = "\"payload\":{}";
+  ASSERT_NE(claim.find(type), std::string::npos);
+  claim.replace(claim.find(type), type.size(), "\"type\":\"config.read\"");
+  ASSERT_NE(claim.find(payload), std::string::npos);
+  claim.replace(claim.find(payload), payload.size(), "\"payload\":{\"keys\":[\"name\"],\"facts\":false}");
+  EXPECT_EQ(read_file(ahead_dir() / "ClaimedJobConfigReadNoFacts.json"), claim);
+}
+
+// And the report that waits says neither `firmware` nor `board`, anywhere in it: the two members
+// a server reads, absent, as *not asked*.
+TEST(WaitingFixtures, TheNoFactsReportSaysNeitherTheFirmwareNorTheBoard) {
+  const std::string report = read_file(ahead_dir() / "JobResultReportConfigReadNoFacts.json");
+  EXPECT_NE(report.find("\"data\":{\"values\":{\"name\":\"Grenaa Chimney #1\"},\"raw\":[]}"), std::string::npos) << report;
+  EXPECT_EQ(report.find("\"firmware\""), std::string::npos) << report;
+  EXPECT_EQ(report.find("\"board\""), std::string::npos) << report;
+}
 
 TEST(WaitingFixtures, TheyAreTheirTasksLineByteForByte) {
   ASSERT_TRUE(fs::is_directory(ahead_dir())) << ahead_dir();
