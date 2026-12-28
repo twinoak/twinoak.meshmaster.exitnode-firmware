@@ -146,6 +146,9 @@ struct StatusFields {
   int txAirSecs = -1;
   int rxAirSecs = -1;
   int recvErrors = -1;
+  // Meshmaster's own, the ThinkNode M7 only (src/mesh/CrcCheckedLR1110.h); -1 leaves each out.
+  int recvNoCrc = -1;
+  int recvNoCrcLate = -1;
   int internalHeap = -1;
   int heapLargest = -1;
   int mqttSlotsUp = -1;

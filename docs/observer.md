@@ -329,6 +329,13 @@ reset while the radio is sampling the floor again, because what MeshCore answers
 then is `0` and that is not a level (task p1.18-66,
 [`console.md`](console.md#the-radio-and-frames-lines-of-status)).
 
+The ThinkNode M7 adds two test counters after `recv_errors`, both already
+counted inside it (`src/mesh/CrcCheckedLR1110.h`): `recv_no_crc`, the frames
+dropped because their LoRa header — asked for before the radio's Rx buffer and
+IRQ state are cleared — said the payload had no CRC, and `recv_no_crc_late`,
+how many of those MeshCore's own check after the clear would have let through
+(and so published). No other board sends either.
+
 ## TLS
 
 Every connection is verified; none is ever told to accept an unverified chain

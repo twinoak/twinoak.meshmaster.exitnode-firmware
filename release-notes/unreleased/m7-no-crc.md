@@ -1,0 +1,1 @@
+**ThinkNode M7 (test): a frame whose header says it has no CRC is caught before the radio forgets it.** The check is now made before the radio's receive buffer is cleared, and two new status counters, `recv_no_crc` and `recv_no_crc_late`, show how many such frames were dropped and how many would have reached MQTT before.

@@ -64,6 +64,11 @@ struct BoardStats {
   // them (RadioLibWrapper::getPacketsRecvErrors, src/helpers/radiolib/RadioLibWrappers.h:73 at
   // a2921870) - since boot. The observer firmware's `recv_errors`; -1 leaves it out.
   int recvErrors = -1;
+  // The ThinkNode M7's test counters (src/mesh/CrcCheckedLR1110.h): frames dropped because their
+  // header, read before the Rx buffer was cleared, said no CRC, and of those how many MeshCore's
+  // own after-read check would have passed. -1 (every other board) leaves them out.
+  int recvNoCrc = -1;
+  int recvNoCrcLate = -1;
   int batteryMv = -1;
 };
 
