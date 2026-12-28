@@ -31,6 +31,58 @@ release workflow opens the next section when it moves the version on, and
 `tools/release.ps1 -Action check` fails in CI when the heading and `VERSION`
 disagree.
 
+## v0.7.21
+
+**No method of any interface moved**, `kMeshReplyDataCap` and `kMeshPathCap` are
+where they were, and the library reads a repeater's replies against MeshCore
+`companion-v1.19.0` (`a2921870`), as 0.7.20 did. Nothing here stops your tree
+compiling, and nothing the library sends or accepts moved.
+
+- **Did the fixtures' manifest commit move?** **Yes**, `d1fe99b` → `9282960`, 109
+  files to 141 (task p1.39-106), and **no existing file's bytes changed**.
+  Twenty-five of the thirty-two are the ones that had waited in
+  `tests/fixtures/contracts-ahead/`, each the same bytes as the file that waited:
+  if your tests read one from there, read it from `tests/fixtures/contracts/` now.
+  The other seven ask nothing of the library, and five of those are the Walter's
+  own job types ([`docs/library.md`](docs/library.md) §9.1).
+
+**A `config.read` may be claimed with `"facts": false`, and then it asks its keys
+and neither `ver` nor `board`** (task p1.39-107; meshmaster.dk's task p4.74-337,
+[`docs/library.md`](docs/library.md) §3.12). This is the one thing of this
+version the library **accepts** that it did not, and it changes what it sends only
+for a claim that says so:
+
+**`clock.sync` sets a repeater's clock only when `IClock::fromNetwork()` is true**
+(task p1.39-108), where it asked `hasTime()`. No method moved and nothing of yours
+stops compiling, but **what your `IClock` answers now decides more**:
+
+- while `fromNetwork()` is false a `clock.sync` is `failed` with nothing sent - no
+  login, no `time` line - exactly as with no time, and its log says
+  `this board's time is not the network's yet (<sourceName()>)`;
+- the result's `repeaterClock`/`agentClock` pair is left out on the same answer,
+  where it was left out only with no time;
+- the leases and the dating of kept adverts ask `hasTime()` as they did.
+
+If your clock can hold a time kept across a reset or a sleep, make sure
+`fromNetwork()` turns true once the network or the server has confirmed it, or
+such a board never syncs a clock. `AgentClock` now counts a kept time found within
+five seconds of the server's as the server's.
+
+- **`ClaimedJob::configFacts`** is new, `true` unless the payload's `facts` is the
+  boolean `false`. Nothing of yours stops compiling; `sizeof(mm::ClaimedJob)` is
+  what it was.
+- **`sendCli` is called for the keys alone** in such a read: one line for a read
+  of one key, where it was three. A claim without the member, or with `true`, is
+  the read it was, line for line.
+- **The result then has no `firmware` and no `board` member.**
+  `writeConfigReadResult` is unchanged — it always left out a member nothing
+  filled.
+- **The price does not know the member.** `configReadTransactions` and
+  `jobTransactions` count both lines for every read, as the server's lease does.
+- **Two fixtures wait** in `tests/fixtures/contracts-ahead/`:
+  `ClaimedJobConfigReadNoFacts.json` and `JobResultReportConfigReadNoFacts.json`.
+  The manifest commit did not move for them.
+
 ## v0.7.20
 
 **No method of any interface moved**, `kMeshReplyDataCap` and `kMeshPathCap` are

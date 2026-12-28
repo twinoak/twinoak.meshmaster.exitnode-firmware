@@ -40,9 +40,6 @@
 #ifndef FIXTURES_DIR
 #error "FIXTURES_DIR must be defined; platformio.ini's [env:native] does it"
 #endif
-#ifndef AHEAD_FIXTURES_DIR
-#error "AHEAD_FIXTURES_DIR must be defined; platformio.ini's [env:native] does it"
-#endif
 
 namespace {
 
@@ -57,26 +54,20 @@ std::string readOne(const std::string& dir, const char* name) {
 
 std::string readFixture(const char* name) { return readOne(FIXTURES_DIR, name); }
 
-// And the fixtures that wait (tests/fixtures/contracts-ahead/, docs/library.md §9.1): an envelope
-// meshmaster.dk has not put on its master yet, written here from the line the task carries. The
-// console's six are there (task p1.31-88); when the sync brings them the two must be the same bytes
-// and these calls become `readFixture` (this pile's FOLLOWUPS.md).
-std::string readWaitingFixture(const char* name) { return readOne(AHEAD_FIXTURES_DIR, name); }
-
 // The fourteen types of API §3, in the order MeshMaster.Contracts' JobTypes.All gives them -
 // which is the order the fixture carries. Since task 05 that is the firmware's own list,
 // kJobTypes: the heartbeat advertises every type, and this test holds the bytes it sends to the
 // fixture. When meshmaster.dk adds a job type the fixture moves, and so must the list.
 const char* const* const kAllJobTypes = mm::kJobTypes;
 
-// **The firmware is one type ahead of the copied fixtures** (task p1.29-86). `route.flood` is
-// this release's; meshmaster.dk's task p4.58-282 adds it to `JobTypes.All`, and the fixtures that
-// repository generates will carry it in `jobTypes` the day the sync brings them across. A copied
-// fixture is **never edited here** - its SHA-256 is in MANIFEST.txt and CI checks it - so until
-// then the expectation is the fixture's own bytes with the one type appended to that array and
-// **nothing else touched**: every other byte of every heartbeat is still held to the contract.
-// The day the sync lands, this helper goes and the comparison is the file again (this pile's
-// FOLLOWUPS.md).
+// **The firmware is one type ahead of the copied fixtures** (task p1.29-86). `route.flood` is in
+// this firmware's list and in no heartbeat fixture: meshmaster.dk's task p4.58-282 landed the job
+// type and its payload, and left the heartbeat samples at thirteen types on purpose (the fixtures'
+// README there; read at `9282960`, task p1.39-106). A copied fixture is **never edited here** - its
+// SHA-256 is in MANIFEST.txt and CI checks it - so the expectation is the fixture's own bytes with
+// the one type appended to that array and **nothing else touched**: every other byte of every
+// heartbeat is still held to the contract. The day those samples carry the fourteenth type, this
+// helper goes and the comparison is the file again.
 //
 // A heartbeat fixture whose `jobTypes` is empty - `AgentHeartbeatNoKey.json`, the unit with no
 // radio identity - has no list to add to and comes back unchanged.
@@ -1288,24 +1279,23 @@ TEST(SettingsResultBytes, TheTwoRealShapesLeaveOutWhatTheyDoNotCarry) {
 
 // ---- the console (task p1.31-88) -------------------------------------------------------------
 //
-// What this board answers when MeshMaster asks what its console would print. The fixtures wait in
-// `tests/fixtures/contracts-ahead/` - meshmaster.dk's task p4.63-291 had not run when this one did
-// - and are the lines that task carries word for word.
+// What this board answers when MeshMaster asks what its console would print. The fixtures
+// are meshmaster.dk's task p4.63-291's.
 
 // The member's own line: the list of commands, as the board's console spells them and in the order
 // to offer them.
-TEST(Console, TheSameInputMakesTheWaitingFixtureByteForByte) {
-  std::string fixture = readWaitingFixture("AgentHeartbeatConsole.json");
-  ASSERT_FALSE(fixture.empty()) << "tests/fixtures/contracts-ahead/AgentHeartbeatConsole.json is missing";
-  // The same one type ahead as every other heartbeat here: the waiting file was written from the
-  // copied `AgentHeartbeat.json`, whose `jobTypes` is meshmaster.dk's thirteen.
+TEST(Console, TheSameInputMakesTheDotNetFixtureByteForByte) {
+  std::string fixture = readFixture("AgentHeartbeatConsole.json");
+  ASSERT_FALSE(fixture.empty()) << "run tools/sync-fixtures.ps1";
+  // The same one type ahead as every other heartbeat here: the fixture is
+  // `AgentHeartbeat.json` with the member appended, whose `jobTypes` is meshmaster.dk's thirteen.
   {
     const std::string last = "\"reboot\"]";
     const size_t at = fixture.find(last);
     ASSERT_NE(at, std::string::npos);
     fixture = fixture.replace(at, last.size(), "\"reboot\",\"route.flood\"]");
   }
-  const std::string member = readWaitingFixture("HeartbeatConsole.json");
+  const std::string member = readFixture("HeartbeatConsole.json");
   ASSERT_FALSE(member.empty());
 
   const char* const commands[] = {"status",  "mesh",   "server", "jobs", "sessions",        "errors",
@@ -1394,11 +1384,11 @@ std::string consoleResultJson(const mm::ConsoleResult& result, size_t cap = 4096
 
 }  // namespace
 
-// The result, byte for byte, from the sample the waiting fixture was written from: two lines of a
+// The result, byte for byte, from the sample the fixture was written from: two lines of a
 // `status`, with the line endings the port would have printed.
-TEST(ConsoleResultBytes, TheSameInputMakesTheWaitingFixtureByteForByte) {
-  const std::string fixture = readWaitingFixture("ConsoleResult.json");
-  ASSERT_FALSE(fixture.empty()) << "tests/fixtures/contracts-ahead/ConsoleResult.json is missing";
+TEST(ConsoleResultBytes, TheSameInputMakesTheDotNetFixtureByteForByte) {
+  const std::string fixture = readFixture("ConsoleResult.json");
+  ASSERT_FALSE(fixture.empty()) << "run tools/sync-fixtures.ps1";
   const char output[] = "firmware  0.7.14\r\nboard     heltec_v3\r\n";
   mm::ConsoleResult result;
   result.at = 1797442812u;  // 2026-12-16T17:40:12Z
@@ -1476,15 +1466,14 @@ TEST(SettingsResultBytes, AReasonIsEscapedAndNeverBreaksTheBody) {
 
 // ---- the log followed (task p1.31-89) --------------------------------------------------------
 //
-// The `log` field of that member, and the body of one post. The fixtures wait beside the console's
-// six - meshmaster.dk's task p4.63-293 had not run when this one did - and are the lines that task
-// carries word for word.
+// The `log` field of that member, and the body of one post. The fixtures
+// are meshmaster.dk's task p4.63-293's.
 
 // `log` says this build can have its log followed, and a build that cannot writes no such field:
 // the member is then byte for byte the member of task p1.31-88.
 TEST(ConsoleLogMember, TheFieldIsWrittenOnlyByABuildThatCanFollowItsLog) {
-  const std::string fixture = readWaitingFixture("HeartbeatConsoleLog.json");
-  ASSERT_FALSE(fixture.empty()) << "tests/fixtures/contracts-ahead/HeartbeatConsoleLog.json is missing";
+  const std::string fixture = readFixture("HeartbeatConsoleLog.json");
+  ASSERT_FALSE(fixture.empty()) << "run tools/sync-fixtures.ps1";
   const char* const commands[] = {"status",  "mesh",   "server", "jobs", "sessions",        "errors",
                                   "reboots", "dump",   "update", "get",  "get mqtt.status", "reboot"};
 
@@ -1503,7 +1492,7 @@ TEST(ConsoleLogMember, TheFieldIsWrittenOnlyByABuildThatCanFollowItsLog) {
   // wrote: a build that cannot be followed writes what it wrote before, byte for byte.
   console.log = false;
   const std::string without = heartbeatJson(hb);
-  const std::string plain = readWaitingFixture("HeartbeatConsole.json");
+  const std::string plain = readFixture("HeartbeatConsole.json");
   ASSERT_FALSE(plain.empty());
   EXPECT_NE(without.find("\"console\":" + plain + "}"), std::string::npos) << without;
   EXPECT_EQ(without.find("\"log\""), std::string::npos) << without;
@@ -1519,11 +1508,11 @@ std::string consoleLogJson(const mm::ConsoleLog& log, size_t cap = 8192) {
 
 }  // namespace
 
-// One post, byte for byte, from the sample the waiting fixture was written from: two lines of a
+// One post, byte for byte, from the sample the fixture was written from: two lines of a
 // log at debug, with the line endings the port printed.
-TEST(ConsoleLogBytes, TheSameInputMakesTheWaitingFixtureByteForByte) {
-  const std::string fixture = readWaitingFixture("ConsoleLog.json");
-  ASSERT_FALSE(fixture.empty()) << "tests/fixtures/contracts-ahead/ConsoleLog.json is missing";
+TEST(ConsoleLogBytes, TheSameInputMakesTheDotNetFixtureByteForByte) {
+  const std::string fixture = readFixture("ConsoleLog.json");
+  ASSERT_FALSE(fixture.empty()) << "run tools/sync-fixtures.ps1";
   const char text[] = "[17:39:58] D sample line one\r\n[17:40:01] I sample line two\r\n";
   mm::ConsoleLog log;
   log.at = 1797442812u;  // 2026-12-16T17:40:12Z
@@ -1575,12 +1564,12 @@ TEST(ConsoleLogBytes, TheTextIsBoundedByItsLengthAndEscapedAndABodyThatWillNotFi
 
 // ---- a job on the access list (task p1.33-97) ------------------------------------------------
 
-// The heartbeat's member, byte for byte against the waiting fixture: `true` and **last of all**,
+// The heartbeat's member, byte for byte against the fixture: `true` and **last of all**,
 // after the console. The fixture is meshmaster.dk's thirteen job types, so the one type this
-// firmware has that its `master` does not is put back the way every heartbeat test here does it.
-TEST(AccessList, TheSameInputMakesTheWaitingFixtureByteForByte) {
-  std::string fixture = readWaitingFixture("AgentHeartbeatAccessList.json");
-  ASSERT_FALSE(fixture.empty()) << "tests/fixtures/contracts-ahead/AgentHeartbeatAccessList.json is missing";
+// firmware has that the samples do not is put back the way every heartbeat test here does it.
+TEST(AccessList, TheSameInputMakesTheDotNetFixtureByteForByte) {
+  std::string fixture = readFixture("AgentHeartbeatAccessList.json");
+  ASSERT_FALSE(fixture.empty()) << "run tools/sync-fixtures.ps1";
   {
     const std::string last = "\"reboot\"]";
     const size_t at = fixture.find(last);

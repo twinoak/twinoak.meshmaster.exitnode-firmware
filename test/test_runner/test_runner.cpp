@@ -342,6 +342,14 @@ class RunnerTest : public ::testing::Test {
     return fake::followsShapeOf(withoutTheTier, fake::withTheLastMembers(fake::contract("JobResultReportWithClock")));
   }
   std::string dataOf(const std::string& body) const { return memberOf(body, "data"); }
+  // How many `time <unix>` lines went on the air: the one line that sets a repeater's clock.
+  int timeLinesSent() const {
+    int n = 0;
+    for (const fake::Send& s : mesh.sends()) {
+      if (s.kind == fake::Send::Kind::Cli && s.text.rfind("time ", 0) == 0) n++;
+    }
+    return n;
+  }
   std::string logOf(const std::string& body) const { return memberOf(body, "log"); }
   int transactionsOf(const std::string& body) const { return std::atoi(memberOf(body, "transactions").c_str()); }
   // Every `prefix` of a result's hops, in order: a trace's round trip, or a neighbours page.
@@ -2156,6 +2164,96 @@ TEST_F(RunnerTest, AClockSyncSetsTheRepeatersClockFromThisBoards) {
   EXPECT_NE(data.find("\"confirmed\":true"), std::string::npos) << data;
 }
 
+// **`clock.sync` sets from the network's time and from no other** (task p1.39-108). MeshCore's
+// `time` refuses to go backwards (CommonCLI.cpp:229-241 at the pin), so a repeater set ahead from
+// a clock nothing had checked cannot be set back by the same line. The four sources, one test
+// each: the two that are the network's set as before and say which in the job's log; the two
+// that are not send nothing at all, and end alike.
+TEST_F(RunnerTest, ABoardOnSntpsTimeSetsTheRepeatersClock) {
+  platform.fakeClock().setFromNetwork(kNow);
+  const std::string body = run(fake::Job(12480, "clock.sync")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass"));
+
+  EXPECT_EQ(outcomeOf(body), "ok");
+  EXPECT_EQ(timeLinesSent(), 1);
+  EXPECT_GE(mesh.repeaterClock(), kNow) << "the repeater's clock moved to this board's";
+  EXPECT_NE(dataOf(body).find("\"confirmed\":true"), std::string::npos) << body;
+  EXPECT_NE(body.find("' (sntp): OK - clock set"), std::string::npos) << "the source, beside the value: " << body;
+}
+
+TEST_F(RunnerTest, ABoardOnTheServersTimeSetsTheRepeatersClock) {
+  // No SNTP: the clock is unset until the server's own time is offered and taken, which is what
+  // every config reply, heartbeat reply and claim does on a board.
+  platform.fakeClock().unset();
+  int32_t difference = 0;
+  ASSERT_TRUE(platform.fakeClock().takeServerTime(kNow, difference));
+  ASSERT_STREQ(platform.clock().sourceName(), "server");
+  const std::string body = run(fake::Job(12481, "clock.sync")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass"));
+
+  EXPECT_EQ(outcomeOf(body), "ok");
+  EXPECT_EQ(timeLinesSent(), 1);
+  EXPECT_GE(mesh.repeaterClock(), kNow) << "the repeater's clock moved to this board's";
+  EXPECT_NE(dataOf(body).find("\"confirmed\":true"), std::string::npos) << body;
+  EXPECT_NE(body.find("' (server): OK - clock set"), std::string::npos) << "the source, beside the value: " << body;
+}
+
+TEST_F(RunnerTest, ABoardWithNoTimeSendsNoTimeLineAndFailsTheClockSync) {
+  platform.fakeClock().unset();
+  const std::string body = run(fake::Job(12482, "clock.sync")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass"));
+
+  EXPECT_EQ(outcomeOf(body), "failed");
+  EXPECT_EQ(transactionsOf(body), 0);
+  EXPECT_EQ(mesh.logins(), 0);
+  EXPECT_EQ(timeLinesSent(), 0);
+  EXPECT_EQ(mesh.repeaterClock(), kNow - 600) << "the repeater's clock is where it was";
+  EXPECT_NE(body.find("this board's time is not the network's yet (none)"), std::string::npos) << body;
+}
+
+TEST_F(RunnerTest, ABoardWhoseTimeIsKeptAcrossAResetAndNotYetFromTheNetworkSendsNoTimeLineAndEndsAsABoardWithNoTimeDoes) {
+  // An hour ahead, which is the harm: a repeater set to this could not be set back.
+  platform.fakeClock().setFromRtc(kNow + 3600);
+  const std::string kept = run(fake::Job(12483, "clock.sync")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease + 7200)
+                                   .withAdminPassword("adm1n-pass"));
+
+  EXPECT_EQ(outcomeOf(kept), "failed");
+  EXPECT_EQ(transactionsOf(kept), 0) << "nothing went on the air, the login included";
+  EXPECT_EQ(mesh.logins(), 0);
+  EXPECT_EQ(timeLinesSent(), 0);
+  EXPECT_EQ(mesh.repeaterClock(), kNow - 600) << "the repeater's clock is where it was";
+  EXPECT_NE(kept.find("this board's time is not the network's yet (rtc)"), std::string::npos)
+      << "the log says where the board's time came from: " << kept;
+
+  // As a board with no time ends it: the same outcome, the same nothing sent, the same data.
+  platform.fakeClock().unset();
+  const std::string none = run(fake::Job(12484, "clock.sync")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease + 7200)
+                                   .withAdminPassword("adm1n-pass"));
+  EXPECT_EQ(outcomeOf(none), outcomeOf(kept));
+  EXPECT_EQ(transactionsOf(none), transactionsOf(kept));
+  EXPECT_EQ(dataOf(none), dataOf(kept));
+  EXPECT_EQ(timeLinesSent(), 0);
+
+  // And once the time is the network's, the same board sets it.
+  platform.fakeClock().setFromNetwork(kNow);
+  const std::string after = run(fake::Job(12485, "clock.sync")
+                                    .atClass("admin")
+                                    .leasedUntil(kLease)
+                                    .withAdminPassword("adm1n-pass"));
+  EXPECT_EQ(outcomeOf(after), "ok");
+  EXPECT_EQ(timeLinesSent(), 1);
+}
+
 TEST_F(RunnerTest, AClockSyncTheRepeaterRefusesIsRecordedAsTheRefusalItIs) {
   mesh.setRepeaterClock(kNow + 3600);  // the repeater's clock is an hour ahead
   const std::string body = run(fake::Job(12377, "clock.sync")
@@ -2976,6 +3074,25 @@ TEST_F(RunnerTest, ABoardWithNoClockOfItsOwnReportsNeitherNumber) {
   EXPECT_EQ(repeaterClockOf(body), "") << body;
   EXPECT_EQ(agentClockOf(body), "") << body;
   EXPECT_TRUE(fake::LogCapture::the().holds("this board's own clock is not set"));
+}
+
+// **Nor does a board whose time is kept across a reset and not yet the network's** (task
+// p1.39-108). The server shows the difference of the pair as the repeater's, so an unchecked
+// clock on this side would be read as a repeater that is out - the one job still runs.
+TEST_F(RunnerTest, ABoardWhoseTimeIsNotYetTheNetworksReportsNeitherNumber) {
+  platform.fakeClock().setFromRtc(kNow + 3600);
+  mesh.grant(self(), mm::kPermReadOnly);
+  const std::string body = run(fake::Job(25197, "status")
+                                   .atClass("acl")
+                                   .leasedUntil(kLease + 7200)
+                                   .withAclLevel(mm::kPermReadOnly)
+                                   .withPayload("{\"version\":false}"));
+
+  EXPECT_EQ(outcomeOf(body), "ok");
+  EXPECT_EQ(mesh.logins(), 1) << "the login went out and was answered";
+  EXPECT_EQ(repeaterClockOf(body), "") << body;
+  EXPECT_EQ(agentClockOf(body), "") << body;
+  EXPECT_TRUE(fake::LogCapture::the().holds("this board's own clock is not set from the network (rtc)"));
 }
 
 // **The late reply task p1.10-47 drops is never taken for the clock.** The field's job 24142:
@@ -5363,7 +5480,7 @@ TEST_F(RunnerTest, AJobThatLoggedInWithThePasswordReportsTheLevelItsAnswerCarrie
   EXPECT_EQ(outcomeOf(body), "ok") << body;
   EXPECT_EQ(mesh.logins(), 1) << "its own login, and its own answer";
   EXPECT_EQ(firmwareLevelOf(body), "2") << body;
-  // The member's place: last of the envelope, after `air` - which is where the waiting fixture has
+  // The member's place: last of the envelope, after `air` - which is where the fixture has
   // it and where `JobResultReport`'s own parameter order ends.
   EXPECT_NE(body.rfind(",\"firmwareLevel\":2}"), std::string::npos) << body;
   EXPECT_EQ(body.rfind(",\"firmwareLevel\":2}") + 19, body.size()) << "last of all: " << body;
@@ -5677,6 +5794,135 @@ TEST_F(RunnerTest, AJobOnASessionToldLevelZeroSendsItsLinesBareAndSaysSo) {
   EXPECT_EQ(mesh.prefixOf("get tx", 0), "") << "level 0 does not reflect a prefix, so none is sent";
   EXPECT_NE(logOf(onZero).find("this repeater's firmware is level 0, below 1"), std::string::npos) << logOf(onZero);
   EXPECT_NE(sessionsReport().find("firmware level 0"), std::string::npos) << sessionsReport();
+}
+
+// ---------------------------------------------------------------------------------------------
+// A read of one key is one packet (task p1.39-107; meshmaster.dk's task p4.74-337)
+//
+// Counted, not argued: `mesh.lines()` is every console line the job put on the air, in order.
+// A line that is not answered ends a read with what it has, so each line after the key is one
+// more answer that has to come home before the key's value counts.
+
+TEST_F(RunnerTest, AReadOfOneKeyClaimedWithNoFactsPutsOneLineOnTheAir) {
+  const std::string body = run(fake::Job(13701, "config.read")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass")
+                                   .withPayload("{\"keys\":[\"name\"],\"facts\":false}"));
+
+  EXPECT_EQ(outcomeOf(body), "ok") << body;
+  EXPECT_EQ(mesh.lines(), (std::vector<std::string>{"get name"})) << "the key, and nothing after it";
+  EXPECT_EQ(mesh.cliLines(), 1);
+  EXPECT_EQ(transactionsOf(body), 2) << "the login and the one line";
+  EXPECT_NE(logOf(body).find("no ver and no board: the claim says facts false"), std::string::npos) << logOf(body);
+}
+
+TEST_F(RunnerTest, TheResultOfAReadWithNoFactsHasNoFirmwareAndNoBoardMember) {
+  const std::string body = run(fake::Job(13702, "config.read")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass")
+                                   .withPayload("{\"keys\":[\"name\"],\"facts\":false}"));
+
+  ASSERT_EQ(outcomeOf(body), "ok") << body;
+  const std::string data = dataOf(body);
+  EXPECT_EQ(data.find("\"firmware\""), std::string::npos) << data;
+  EXPECT_EQ(data.find("\"board\""), std::string::npos) << data;
+  EXPECT_TRUE(fake::followsShapeOf(data, fake::contract("ConfigReadResult")));
+  // And it is the `data` of the fixture that waits, to the byte: the one value and nothing else.
+  EXPECT_EQ(data, memberOf(fake::waitingContract("JobResultReportConfigReadNoFacts"), "data"));
+  EXPECT_EQ(data, "{\"values\":{\"name\":\"Grenaa Chimney #1\"},\"raw\":[]}");
+}
+
+TEST_F(RunnerTest, TheSameReadWithoutTheMemberAndWithTruePutsThreeLinesOnTheAir) {
+  int id = 13703;
+  for (const char* payload : {"{\"keys\":[\"name\"]}", "{\"keys\":[\"name\"],\"facts\":true}"}) {
+    const std::size_t before = mesh.lines().size();
+    const std::string body = run(fake::Job(id++, "config.read")
+                                     .atClass("admin")
+                                     .leasedUntil(kLease)
+                                     .withAdminPassword("adm1n-pass")
+                                     .withPayload(payload));
+
+    EXPECT_EQ(outcomeOf(body), "ok") << payload << ": " << body;
+    std::vector<std::string> lines = mesh.lines();
+    lines.erase(lines.begin(), lines.begin() + static_cast<std::ptrdiff_t>(before));
+    EXPECT_EQ(lines, (std::vector<std::string>{"get name", "ver", "board"})) << payload;
+    const std::string data = dataOf(body);
+    EXPECT_NE(data.find("\"firmware\":\"v1.17.1 (Build: 27 Sep 2025)\""), std::string::npos) << payload << ": " << data;
+    EXPECT_NE(data.find("\"board\":"), std::string::npos) << payload << ": " << data;
+    EXPECT_EQ(logOf(body).find("facts"), std::string::npos) << "and its log is the log it was: " << logOf(body);
+  }
+}
+
+TEST_F(RunnerTest, AReadOfTheRegionsWithNoFactsPutsTwoLinesOnTheAir) {
+  const std::string body = run(fake::Job(13705, "config.read")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass")
+                                   .withPayload("{\"keys\":[\"regions\"],\"facts\":false}"));
+
+  EXPECT_EQ(outcomeOf(body), "ok") << body;
+  EXPECT_EQ(mesh.lines(), (std::vector<std::string>{"region", "region default"}))
+      << "the regions keep their own two lines, and nothing follows them";
+  const std::string data = dataOf(body);
+  EXPECT_NE(data.find("\"regions\":\"* F\\n dk F\\ndefault dk\""), std::string::npos) << data;
+  EXPECT_EQ(data.find("\"firmware\""), std::string::npos) << data;
+  EXPECT_EQ(data.find("\"board\""), std::string::npos) << data;
+}
+
+TEST_F(RunnerTest, AWholeReadIsUnchangedLineForLine) {
+  // The default list, as a claim with no payload to speak of asks it: the regions' two lines
+  // first, the fourteen `get`s in the list's order, then `ver` and `board`, and the access list
+  // (a request, not a line) after them. Eighteen lines, written out.
+  const std::vector<std::string> whole = {
+      "region",        "region default",   "get name",          "get lat",
+      "get lon",       "get advert.interval", "get flood.advert.interval", "get repeat",
+      "get dutycycle", "get flood.max",    "get flood.max.unscoped", "get tx",
+      "get path.hash.mode", "get multi.acks", "get allow.read.only", "get agc.reset.interval",
+      "ver",           "board"};
+  const std::string body = run(fake::Job(13706, "config.read")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass"));
+
+  EXPECT_EQ(outcomeOf(body), "ok") << body;
+  EXPECT_EQ(mesh.lines(), whole);
+  EXPECT_EQ(mesh.requestsOf(mm::kReqTypeGetAccessList), 1);
+  EXPECT_EQ(transactionsOf(body), 20) << "the login, the eighteen lines and the access list";
+  const std::string data = dataOf(body);
+  EXPECT_NE(data.find("\"firmware\":\"v1.17.1 (Build: 27 Sep 2025)\""), std::string::npos) << data;
+  EXPECT_NE(data.find("\"board\":"), std::string::npos) << data;
+
+  // And a whole read's own list in the claim, which is how the server asks one today, ends the
+  // same way: nothing about a list in the claim takes the two lines off.
+  const std::size_t before = mesh.lines().size();
+  const std::string listed = run(fake::Job(13707, "config.read")
+                                     .atClass("admin")
+                                     .leasedUntil(kLease)
+                                     .withAdminPassword("adm1n-pass")
+                                     .withPayload("{\"keys\":[\"name\",\"tx\",\"regions\",\"repeat\"]}"));
+  EXPECT_EQ(outcomeOf(listed), "ok") << listed;
+  std::vector<std::string> lines = mesh.lines();
+  lines.erase(lines.begin(), lines.begin() + static_cast<std::ptrdiff_t>(before));
+  EXPECT_EQ(lines, (std::vector<std::string>{"region", "region default", "get name", "get tx", "get repeat", "ver",
+                                              "board"}));
+}
+
+TEST_F(RunnerTest, AReadWithNoFactsThatIsNotAnsweredEndsAtItsOneLine) {
+  // What the member is for: on a path where a line goes unanswered, the read of one key has one
+  // line to lose and not three. Here it is lost, and nothing was asked after it either.
+  mesh.loseTheNextLineReplies("get name", 99);
+  const std::string body = run(fake::Job(13708, "config.read")
+                                   .atClass("admin")
+                                   .leasedUntil(kLease)
+                                   .withAdminPassword("adm1n-pass")
+                                   .withPayload("{\"keys\":[\"name\"],\"facts\":false}"));
+
+  EXPECT_NE(outcomeOf(body), "ok") << body;
+  EXPECT_EQ(mesh.timesSent("ver"), 0);
+  EXPECT_EQ(mesh.timesSent("board"), 0);
+  EXPECT_EQ(mesh.timesSent("get name"), mm::kMaxTries) << "a line that only asks keeps its three tries";
 }
 
 }  // namespace

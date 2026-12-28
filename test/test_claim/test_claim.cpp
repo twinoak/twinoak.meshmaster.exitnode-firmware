@@ -43,14 +43,8 @@ std::string read(const fs::path& path) {
 }
 
 std::string fixture(const std::string& name) { return read(fs::path(FIXTURES_DIR) / (name + ".json")); }
-
-// A fixture that **waits** (tests/fixtures/contracts-ahead/): an envelope written here from the
-// line of the task that needs it, because meshmaster.dk has not landed it yet. Read exactly as a
-// copied one is, from the directory `[env:native]` names, and compared with the copied file byte
-// for byte the day the sync brings it (task p1.29-86).
-std::string waiting(const std::string& name) {
-  return read(fs::path(AHEAD_FIXTURES_DIR) / (name + ".json"));
-}
+// A fixture that waits for meshmaster.dk's side (tests/fixtures/contracts-ahead/README.md).
+std::string waiting(const std::string& name) { return read(fs::path(AHEAD_FIXTURES_DIR) / (name + ".json")); }
 
 // The second job of the pair: telemetry for the same repeater, grouped with the first, at class
 // `acl` - which is the material these four types ever carry, the granted level and no secret.
@@ -580,13 +574,13 @@ TEST(Claim, TheFourteenTypesAreTheOnesThisFirmwareAdvertisesInTheFixturesOrder) 
 // ---------------------------------------------------------------------------------------------
 // The firmware level in a claim (task p1.36-103; meshmaster.dk's task p4.66-301)
 
-// **tests/fixtures/contracts-ahead/ClaimedJobFirmwareLevel.json**, read with the firmware's own
+// **ClaimedJobFirmwareLevel.json**, read with the firmware's own
 // parser: the `none` claim with `,"firmwareLevel":2` before its closing brace, which is the
-// contract's own line about the bytes. The waiting fixture beside it - the same claim without the
-// member - is what every server of today sends, and it must read as *nothing is known*.
-TEST(Claim, TheFirmwareLevelOfTheWaitingFixtureIsReadAndAbsentIsNothingKnown) {
+// contract's own line about the bytes. `ClaimedJobLoginNone.json` beside it - the same claim without
+// the member - is what a server that knows no level sends, and it must read as *nothing is known*.
+TEST(Claim, TheFirmwareLevelOfTheFixtureIsReadAndAbsentIsNothingKnown) {
   const std::string head = "{\"serverTime\":\"2026-09-18T10:00:03Z\",\"jobs\":[";
-  std::string reply = head + waiting("ClaimedJobFirmwareLevel") + "," + waiting("ClaimedJobLoginNone") + "]}";
+  std::string reply = head + fixture("ClaimedJobFirmwareLevel") + "," + fixture("ClaimedJobLoginNone") + "]}";
   mm::ClaimedJob jobs[mm::kClaimMax];
   int count = 0;
   uint32_t serverTime = 0;
@@ -641,9 +635,7 @@ TEST(Claim, AFirmwareLevelThatIsNotAByteIsReadAsAbsent) {
 // ---------------------------------------------------------------------------------------------
 // route.flood (task p1.29-86; meshmaster.dk's task p4.58-282)
 
-// The payload is **tests/fixtures/contracts-ahead/RouteFloodPayload.json** until meshmaster.dk's
-// task 282 lands and the sync brings the real file (that directory's README, and this pile's
-// FOLLOWUPS.md): one optional member, a region's name for this one flood. Read here with the
+// The payload is **RouteFloodPayload.json**: one optional member, a region's name for this one flood. Read here with the
 // firmware's own parser, with the scope and without it.
 TEST(Claim, TheRouteFloodPayloadsScopeIsReadAndAbsentIsNoScopeAtAll) {
   const std::string head = "{\"serverTime\":\"2026-09-18T10:00:03Z\",\"jobs\":[";
@@ -651,7 +643,7 @@ TEST(Claim, TheRouteFloodPayloadsScopeIsReadAndAbsentIsNoScopeAtAll) {
       ",\"repeater\":{\"id\":17,\"label\":\"x\",\"publicKey\":\"a1b2\"},\"credentialClass\":\"guest\","
       "\"leaseUntil\":\"2026-09-18T10:02:03Z\",\"timeouts\":{\"perHopMs\":4000,\"loginMs\":8000},\"payload\":";
 
-  std::string reply = head + "{\"id\":40,\"type\":\"route.flood\"" + common + waiting("RouteFloodPayload") + "}," +
+  std::string reply = head + "{\"id\":40,\"type\":\"route.flood\"" + common + fixture("RouteFloodPayload") + "}," +
                       "{\"id\":41,\"type\":\"route.flood\"" + common + "{}}]}";
   mm::ClaimedJob jobs[mm::kClaimMax];
   int count = 0;
@@ -977,6 +969,70 @@ TEST(Claim, TheStatusPayloadsVersionIsReadAndAbsentMeansReadIt) {
   ASSERT_EQ(count, 2);
   EXPECT_TRUE(jobs[0].statusVersion);
   EXPECT_FALSE(jobs[1].statusVersion);
+}
+
+// ---------------------------------------------------------------------------------------------
+// A read that asks no `ver` and no `board` (task p1.39-107; meshmaster.dk's task p4.74-337)
+
+// **ClaimedJobConfigReadNoFacts.json**, the fixture that waits, read with the firmware's own
+// parser: one key, and `facts` false. `ClaimedJob.json` beside it is a claim that has never heard
+// of the member, and it reads as the read every claim was.
+TEST(Claim, TheNoFactsFixtureIsReadAsOneKeyAndNoFacts) {
+  const std::string head = "{\"serverTime\":\"2026-09-18T10:00:03Z\",\"jobs\":[";
+  std::string reply = head + waiting("ClaimedJobConfigReadNoFacts") + "," + fixture("ClaimedJob") + "]}";
+  mm::ClaimedJob jobs[mm::kClaimMax];
+  int count = 0;
+  uint32_t serverTime = 0;
+  char err[96] = {0};
+  ASSERT_TRUE(mm::parseClaimResponse(&reply[0], reply.size(), jobs, mm::kClaimMax, count, serverTime, err, sizeof err))
+      << err;
+  ASSERT_EQ(count, 2);
+
+  EXPECT_STREQ(jobs[0].type, "config.read");
+  EXPECT_TRUE(jobs[0].hasConfigKeys);
+  ASSERT_EQ(jobs[0].configKeyCount, 1);
+  EXPECT_STREQ(jobs[0].configKeys[0], "name");
+  EXPECT_FALSE(jobs[0].configFacts) << "the payload says facts false";
+  EXPECT_EQ(jobs[0].id, 12345) << "and the rest of the claim is the claim it was";
+
+  EXPECT_TRUE(jobs[1].configFacts) << "a claim that says nothing is the read with ver and board";
+}
+
+// Only a `false` is read. No member, `true`, and everything that is not a boolean are the read
+// that asks both lines - which is what an agent that does not know the member does - and a
+// `false` in the payload of another type is read by nobody.
+TEST(Claim, OnlyAFalseInAConfigReadsPayloadTurnsTheFactsOff) {
+  const std::string head = "{\"serverTime\":\"2026-09-18T10:00:03Z\",\"jobs\":[{\"id\":44,\"type\":\"";
+  const std::string common =
+      "\",\"repeater\":{\"id\":17,\"label\":\"x\",\"publicKey\":\"a1b2\"},\"credentialClass\":\"admin\","
+      "\"leaseUntil\":\"2026-09-18T10:02:03Z\",\"timeouts\":{\"perHopMs\":4000,\"loginMs\":8000},"
+      "\"credential\":{\"adminPassword\":\"hunter2\"},\"payload\":";
+  mm::ClaimedJob jobs[mm::kClaimMax];
+  int count = 0;
+  uint32_t serverTime = 0;
+  char err[96] = {0};
+  const auto parse = [&](const char* type, const char* payload) {
+    std::string one = head + type + common + payload + "}]}";
+    EXPECT_TRUE(mm::parseClaimResponse(&one[0], one.size(), jobs, mm::kClaimMax, count, serverTime, err, sizeof err))
+        << payload << ": " << err;
+    EXPECT_EQ(count, 1) << payload;
+  };
+  for (const char* payload :
+       {"{\"keys\":[\"name\"]}", "{\"keys\":[\"name\"],\"facts\":true}", "{\"keys\":[\"name\"],\"facts\":null}",
+        "{\"keys\":[\"name\"],\"facts\":\"false\"}", "{\"keys\":[\"name\"],\"facts\":0}",
+        "{\"keys\":[\"name\"],\"facts\":{}}", "{}"}) {
+    parse("config.read", payload);
+    EXPECT_TRUE(jobs[0].configFacts) << payload << " is not a false";
+  }
+  parse("config.read", "{\"facts\":false,\"keys\":[\"name\"]}");
+  EXPECT_FALSE(jobs[0].configFacts) << "wherever the member stands in the payload";
+  EXPECT_EQ(jobs[0].configKeyCount, 1);
+  parse("config.read", "{\"facts\":false}");
+  EXPECT_FALSE(jobs[0].configFacts) << "and with no list of its own";
+  EXPECT_FALSE(jobs[0].hasConfigKeys);
+
+  parse("status", "{\"facts\":false}");
+  EXPECT_TRUE(jobs[0].configFacts) << "a status's payload is not a config.read's";
 }
 
 }  // namespace

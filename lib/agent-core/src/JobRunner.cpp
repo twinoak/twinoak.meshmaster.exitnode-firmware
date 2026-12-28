@@ -530,9 +530,13 @@ void JobRunner::noteRepeaterClock(const ClaimedJob& job, Context& ctx, const cha
           what);
     return;
   }
-  if (!clock_->hasTime()) {
-    LOG_I("jobs: job %lld: %s: this board's own clock is not set, so the repeater's clock is not reported", job.id,
-          what);
+  // The pair is a measurement of the repeater's clock against this board's, and the server shows
+  // the difference as the repeater's. A time kept across a reset and not yet checked against the
+  // network is no more to hold a reading against than no time is (task p1.39-108).
+  if (!clock_->fromNetwork()) {
+    LOG_I("jobs: job %lld: %s: this board's own clock is not set from the network (%s), so the repeater's clock is "
+          "not reported",
+          job.id, what, clock_->sourceName());
     return;
   }
   ctx.hasRepeaterClock = true;
@@ -2306,7 +2310,13 @@ Outcome JobRunner::runConfigRead(const ClaimedJob& job, Context& ctx, size_t& da
     if (std::strcmp(keys[i], kAclKey) == 0) wantsAcl = true;
     if (std::strcmp(keys[i], kRegionsKey) == 0) wantsRegions = true;
   }
-  g_log.add("%d key(s), %s list", keyCount, job.hasConfigKeys ? "the claim's" : "the default");
+  // **`facts: false`** (task p1.39-107): the keys and nothing after them. The firmware and the
+  // board were known before this read, and each line after a key is one more answer that has to
+  // come home for the key's value to count - a line that is not answered ends the read. The
+  // snapshot's `firmware` and `board` then stay empty, and an empty one is not written.
+  const int extraCount = job.configFacts ? kConfigReadExtraCount : 0;
+  g_log.add("%d key(s), %s list%s", keyCount, job.hasConfigKeys ? "the claim's" : "the default",
+            job.configFacts ? "" : ", and no ver and no board: the claim says facts false");
 
   // `regions` first, as the .NET handler reads it, so the two snapshots have the same order.
   if (wantsRegions) {
@@ -2320,7 +2330,7 @@ Outcome JobRunner::runConfigRead(const ClaimedJob& job, Context& ctx, size_t& da
   char command[kMaxConfigKeyLen + 8];
   char what[kMaxConfigKeyLen + 16];
   char line[kMaxConfigRawLen + 1];
-  for (int i = 0; i < keyCount + kConfigReadExtraCount; i++) {
+  for (int i = 0; i < keyCount + extraCount; i++) {
     const bool extra = i >= keyCount;
     const char* key = extra ? kConfigReadExtras[i - keyCount] : keys[i];
     if (!extra && (std::strcmp(key, kAclKey) == 0 || std::strcmp(key, kRegionsKey) == 0)) continue;
@@ -2531,8 +2541,16 @@ Outcome JobRunner::runClockSync(const ClaimedJob& job, Context& ctx, size_t& dat
   // go backwards, but with `time` the value set is in the command line and in the result, not
   // only in a frame field nobody stores. The value is this board's clock - SNTP, or the
   // server's time until SNTP answers - and a board with no time yet has nothing to set.
-  if (!clock_->hasTime()) {
-    g_log.add("this board's clock is not set yet: nothing to set the repeater's from");
+  //
+  // **The question is whether the time came off the network, not whether there is one**
+  // (task p1.39-108). A clock kept across a reset is a time nothing has checked yet, and
+  // because `time` refuses to go backwards a repeater set ahead from it cannot be set back by
+  // this same line: the one mistake here that the next sync does not mend. So such a board
+  // ends the job as a board with no time does - nothing sent, no login spent - and the log
+  // says which of the two it was by the clock's own word for its source.
+  if (!clock_->fromNetwork()) {
+    g_log.add("this board's time is not the network's yet (%s): nothing to set the repeater's from",
+              clock_->sourceName());
     return Outcome::Failed;
   }
   const Outcome session = adminSession(job, ctx);
@@ -2552,7 +2570,7 @@ Outcome JobRunner::runClockSync(const ClaimedJob& job, Context& ctx, size_t& dat
     if (dataLen == 0) return Outcome::Failed;
     return confirmed ? Outcome::Ok : Outcome::Failed;
   }
-  if (sent == Outcome::Unreachable) g_log.add("no reply to '%s'", command);
+  if (sent == Outcome::Unreachable) g_log.add("no reply to '%s' (%s)", command, clock_->sourceName());
   dataLen = writeClockSyncResult(setTo, false, 0, false, nullptr, g_data, kDataCap);
   return sent;
 }

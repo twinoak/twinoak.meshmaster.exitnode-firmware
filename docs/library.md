@@ -1042,6 +1042,57 @@ reply carries no clock at all.
 **For your `IMesh`: nothing new.** `tellTheWayBack` is the call §3.9 already
 asked for; a `none` job uses that, `sendRequest` and `sendCli`, and nothing else.
 
+### 3.12 A read that asks no `ver` and no `board`
+
+A `config.read` asks the claim's keys and, after them, two lines no `get`
+carries: `ver` and `board`, which fill the result's `firmware` and `board`. A
+line that is not answered **ends the read** with what it has, so a read of one
+key was three exchanges that all had to come home for one value, and a read of
+the regions alone was four. On a weak path three answers in a row are far rarer
+than one, and the server knew the firmware and the board before it asked.
+
+So the payload of a `config.read` may hold **`"facts": false`** (unreleased, task
+p1.39-107; meshmaster.dk's task p4.74-337), and `ClaimedJob::configFacts` is
+what the library read of it:
+
+| the payload says | the read | its result |
+|---|---|---|
+| nothing, or `"facts": true` | the keys, then `ver`, then `board` — what it always was, to the line | `firmware` and `board` when each was answered |
+| `"facts": false` | **the keys and nothing after them**. `regions` keeps its own two lines (`region`, `region default`), and `acl` its one request | **no `firmware` member and no `board` member** |
+
+**Only a `false` is read.** A word, a number, a `null` and a server that has
+never heard of the member are all the read with both lines, because a member a
+consumer does not understand must never take something *off* a read. The same
+holds the other way round: an agent built before this ignores the member and
+asks both lines, which costs two exchanges and breaks nothing — so **no
+heartbeat says whether an agent knows it**, and the server need not ask.
+
+**The server reads an absent or empty `firmware` or `board` as *not asked*** and
+keeps what it knew. That was already how a read that ended early was written —
+`writeConfigReadResult` leaves out a member nothing filled — so the result's
+writer did not change, and a result of yours that goes through it is right
+without any work.
+
+**When meshmaster.dk says it:** only for a read a person asked of one row of the
+Configuration tab, and only of a repeater whose firmware and board it holds from
+an earlier read. The nightly read, *Read the configuration* and a repeater's
+first read never say it. The library does not check that: it obeys `false` on
+any list, the default one included.
+
+**What does not move: the price.** `configReadTransactions` and
+`jobTransactions` (`agent/Airtime.h`) still count the two lines for every read,
+and the server's lease is still for all of them, whatever `facts` says — the
+contract's own word, so that the two ends price a read the same whether or not
+the agent knows the member. A read with `facts: false` is therefore priced two
+exchanges above what it spends, and its result reports the `transactions` it
+really made. A wake `Budget` that fits a read of one key at three lines fits it
+at one.
+
+**For your `IMesh`: nothing.** Fewer calls of `sendCli`, and no new one.
+
+The two fixtures are `ClaimedJobConfigReadNoFacts.json` and
+`JobResultReportConfigReadNoFacts.json`, and both **wait** (§9.1).
+
 ## 4. `IUplink` — meshmaster.dk
 
 `agent/IUplink.h`. Seven calls of [API §3](https://github.com/twinoak/meshmaster.dk/blob/master/spec/API.md#3-agent-api-agentv1),
@@ -1217,8 +1268,8 @@ Arduino and the ESP-IDF directly, and nothing more.
 |---|---|
 | `hasTime()` | False while nothing has set the clock. Then `now()` is 0 and **no lease has run out** — a job is not refused for want of a clock |
 | `now()` | UNIX seconds, 0 while `!hasTime()` |
-| `fromNetwork()` | The time came off the network (SNTP, or the server's own) rather than being kept across a reset. With the link up, that is what proves the link, which lowers the backoff ceiling to two minutes |
-| `sourceName()` | One word for a job's log: `"sntp"`, `"server"`, `"rtc"`, `"none"` |
+| `fromNetwork()` | The time came off the network (SNTP, or the server's own) rather than being kept across a reset. With the link up, that is what proves the link, which lowers the backoff ceiling to two minutes. **It is also what `clock.sync` asks before it sets a repeater's clock, and what a result's pair of clocks asks before it is reported** (task p1.39-108): while it is false a `clock.sync` is `failed` with nothing sent, as with no time at all, because MeshCore's `time` refuses to go backwards and a repeater set ahead from an unchecked clock cannot be set back by the same line. So do not leave it false for a kept time the network has since confirmed: this board counts a kept time found within five seconds of the server's as the server's from then on |
+| `sourceName()` | One word for a job's log: `"sntp"`, `"server"`, `"rtc"`, `"none"`. A `clock.sync` writes it beside the value it set, and beside its reason when it set nothing |
 | `takeServerTime(serverEpoch, difference&)` | Offered the server's time by every config reply, heartbeat reply and claim. Return true when you took it; `difference` is server minus local *before* any change, for the log. A time that already came off the network should win over it — that is this board's rule and a sensible one |
 
 **The log is the third seam of this header and is not a method.** `mm::logf`
@@ -1839,7 +1890,7 @@ server reads exactly as it read them, and the outcome does not matter — an
 carries the clock. **If you write a `JobReport` yourself**, set
 `hasFirmwareLevel` only for a login of that job's own that came back with the
 byte; a level you were told by somebody else is not a reading.
-`JobResultReportFirmwareLevel.json` is the fixture (§9.1 — it waits), the member
+`JobResultReportFirmwareLevel.json` is the fixture, the member
 last of all, after `air`.
 
 ### 6.5 `IUpdateProvider` — the update in the heartbeat, and the ask in its reply (optional)
@@ -2287,7 +2338,12 @@ Two sets, both copied and **never edited here**:
   agent API's envelopes, generated by `MeshMaster.Contracts`' own round-trip
   tests in `twinoak/meshmaster.dk` and copied byte for byte.
   `MANIFEST.txt` names the commit they came from, with a sha256 and a size per
-  file; at `v0.7.9` it is **`d1fe99b`**, 109 files, which pile 1.25 reached from
+  file; at `v0.7.21` it is **`9282960`**, 141 files, which pile 1.39 reached from
+  `d1fe99b` (109) in **one step that added thirty-two files and changed no
+  existing file's bytes** (p1.39-106): the twenty-five that had waited in
+  `contracts-ahead/` (§9.1), each the same bytes as the one that waited, and seven
+  this library reads and writes nothing of or needs no new code for (§9.1). At
+  `v0.7.9` it was **`d1fe99b`**, 109 files, which pile 1.25 reached from
   `v0.7.8`'s `28daabd` (95) in **one step that added fourteen files and changed no
   existing file's bytes** (p1.25-77): the settings' nine (§6.6), the four of
   meshmaster.dk's task p4.47-253 that had waited in `contracts-ahead/` since pile
@@ -2373,62 +2429,40 @@ goes. The copied tree is the contract; this one is a promissory note, and a
 difference between them is a wire the two ends do not agree on, found before a
 release rather than after.
 
-**Twenty-five wait there today.** Six are the console's (§6.7), written from task
-p1.31-88's own line while meshmaster.dk's pile 4.63 had not run:
-`HeartbeatConsole.json` and `AgentHeartbeatConsole.json` for the heartbeat's
-member, `ConsoleAsk.json`, `ConsoleReply.json` and `HeartbeatReplyConsole.json`
-for the ask in its reply, and `ConsoleResult.json` for the result. Two of those are
-**this end's reading of the contract and not a line of it**: the heartbeat with
-the member, which is the base fixture plus the member, and the reply with it,
-which is the settings sibling's shape with `console` in place of `settings`. Those
-two are the bytes to compare first at the sync. Three more are the followed log's
-(§6.8), from task p1.31-89: `ConsoleLog.json` for the post and
-`HeartbeatConsoleLog.json` and `ConsoleReplyFollow.json` for the two members the
-follow adds a field to. The tenth is `RouteFloodPayload.json`, the payload of the
-`route.flood` job type. The last five are the region load's (§3.10), from task
-p1.33-96: `ClaimedJobCloseRegionLoad.json` for the claim's member, one result for
-each `state` the result's member can carry, and `RegionLoadReport.json` for the
-member itself. **Those five are the one set that waits having already been
-compared** — meshmaster.dk's task p4.64-294 was on its `master` when 96 ran, so
-they were copied from it byte for byte rather than written from a line, and all
-that is owed is the sync.
+**Two wait there today**, task p1.39-107's (§3.12):
+`ClaimedJobConfigReadNoFacts.json`, a claim of a `config.read` whose payload is
+`{"keys":["name"],"facts":false}`, and `JobResultReportConfigReadNoFacts.json`,
+the report of its result, which says no `firmware` and no `board`. The contract
+names the two files and what each holds and **not their bytes**, so each side
+wrote them in its own fixtures' form and the sync that follows meshmaster.dk's
+task p4.74-337 is the first comparison; the README there says which bytes were
+this side's own choice.
 
-**The last four are the access list's** (§3.11), from task p1.33-97:
-`AgentHeartbeatAccessList.json` for the heartbeat's member,
-`ClaimedJobLoginNone.json` for the claim's, and
-`JobResultReportLoginNone.json` and `JobResultReportLoginAfterSilence.json` for
-the two words the result's member can carry - the second of which this firmware
-**never writes** since unreleased (task p1.36-102) and reads only from an older
-agent (§3.11), so it waits here as a shape and not as an envelope this end
-builds. These four were copied byte for byte as well, but from meshmaster.dk's **task branch** for its task p4.64-296
-and not from its `master`, which that side had not reached when 97 ran — so the
-comparison this directory exists for has been made against the bytes a branch
-holds, and a branch is not a contract. They are the four to compare again at the
-sync, and the sync is still owed.
-
-**Six more joined after that paragraph was written**, and the count above is all
-six: the way home's `DiscoverResultHome.json` and `ClaimedJobPathHome.json` and the
-job's paths' `JobResultReportPaths.json` and `JobAir.json` (§3.9, tasks p1.34-98
-and p1.34-99), all four **copied** from meshmaster.dk's `master` once its task
-p4.65-297 had landed there; `ClaimedJobFirmwareLevel.json` (§3.11, task p1.36-103),
-written from a line because that side's task p4.66-301 had not run; and
-`JobResultReportFirmwareLevel.json` (§6.4, unreleased, task p1.37-104), written
-from a line for the same reason — but on the **copied** `JobResultReport.json` plus
-one member, which is the firmest footing a written one gets.
-[`tests/fixtures/contracts-ahead/README.md`](../tests/fixtures/contracts-ahead/README.md)
-is the table, file by file, and it is the one kept current.
-
-**Ten have waited before now**, and all ten came across the same bytes as
-the lines that had waited: the neighbours result and the update's five in the sync
-of 19 November (below), and `0.7.6`'s four — `ClaimRequestLeft.json`,
+**Thirty-five have waited before them**, and all thirty-five came across as
+the bytes that had waited: the neighbours result and the update's five in the
+sync of 19 November (below); `0.7.6`'s four — `ClaimRequestLeft.json`,
 `JobResultReplyWaiting.json`, `ClaimRequestHolding.json` and
 `ClaimRequestHoldingNothing.json`, from meshmaster.dk's task 253 — in task
-p1.25-77's sync of 4 December, each compared with the copied file before the
-waiting one was deleted. The fixtures they extend — `ClaimRequest.json` and
-`JobResultReply.json` — are unchanged to the byte, because every member is left
-out when there is nothing to say.
+p1.25-77's sync of 4 December; and **twenty-five in task p1.39-106's sync of 27
+December**, at meshmaster.dk's `9282960`: the console's six (§6.7), the followed
+log's three (§6.8), the `route.flood` payload, the region load's five (§3.10),
+the access list's four and the claim's firmware level (§3.11), the way home's two
+and the job's paths' two (§3.9), and the result's firmware level (§6.4). Each was
+compared with the copied file before the waiting one was deleted, and the
+fixtures they extend are unchanged to the byte, because every member is left out
+when there is nothing to say.
+[`tests/fixtures/contracts-ahead/README.md`](../tests/fixtures/contracts-ahead/README.md)
+is the table, set by set.
 
-**The settings' nine came in the same sync** (task p1.25-77, meshmaster.dk's task
+**Seven more came in that sync and had never waited**, and none asks anything of
+the library: `RouteFloodPayloadOwnScope.json` is the `route.flood` payload that
+names no scope, `{}`; `CliPayloadCloseRegionLoad.json` is the server's own tick on
+a `cli` payload, which it sends to no board; and `FirmwareOfferPayloadBase.json`,
+`FirmwareProvisionPayload.json`, `FirmwareProvisionPayloadCheck.json`,
+`FirmwareProvisionResult.json` and `FirmwareSlotStateEmpty.json` are the Walter's
+own job types (meshmaster.dk's task p4.68-305).
+
+**The settings' nine came in the sync of 4 December** (task p1.25-77, meshmaster.dk's task
 p4.52-271) and never waited here at all, because that side landed first:
 `HeartbeatSettings.json` and `AgentHeartbeatSettings.json` for the heartbeat's
 member, `SettingsReply.json`, `SettingsAsk.json`, `SettingValue.json` and
